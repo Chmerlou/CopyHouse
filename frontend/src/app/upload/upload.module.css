@@ -299,53 +299,6 @@
   line-height: 1.4;
 }
 
-.success {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 16px;
-  border: 1px solid #c9dfca;
-  border-radius: 10px;
-  background: #f0f7ef;
-  padding: 12px;
-}
-
-.success > span {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  place-items: center;
-  border-radius: 6px;
-  background: #549f4b;
-}
-
-.success > span::before {
-  width: 7px;
-  height: 13px;
-  border: solid #fbfbf8;
-  border-width: 0 2px 2px 0;
-  transform: translateY(-1px) rotate(42deg);
-  content: "";
-}
-
-.success strong,
-.success p {
-  margin: 0;
-}
-
-.success strong {
-  color: var(--upload-heading);
-  font-size: 14px;
-  font-weight: 530;
-}
-
-.success p {
-  margin-top: 2px;
-  color: var(--upload-body);
-  font-size: 12px;
-}
-
 .queueFooter {
   display: flex;
   align-items: center;

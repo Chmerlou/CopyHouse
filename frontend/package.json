@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "api:types": "openapi-typescript openapi/copyhouse.yaml -o src/shared/api/schema.d.ts",
+    "api:types:v2": "openapi-typescript openapi/copyhouse.v2.yaml -o src/shared/api/schema-v2.d.ts",
     "dev": "next dev",
+    "mock:live": "node scripts/live-mock.mjs",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
@@ -29,6 +31,8 @@
     "eslint-config-next": "16.4.6",
     "jsdom": "^27.4.0",
     "openapi-typescript": "^7.13.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^4.1.12"

@@ -1,10 +1,8 @@
-import type { UploadDocument, UploadedDocument } from "./upload-form";
+import type { UploadDocument } from "./upload-form";
+import { uploadFailure, uploadFormat, type UploadedDocument } from "@/shared/upload-policy";
 
 export const uploadErrorMessages: Readonly<Record<string, string>> = Object.freeze({
-  INVALID_PDF: "Не удалось прочитать PDF. Откройте файл и проверьте его или выберите другой.",
-  EMPTY_PDF: "В PDF нет страниц. Выберите другой файл.",
-  FILE_TOO_LARGE: "Размер PDF не должен превышать 50 МБ.",
-  UNSUPPORTED_FILE_TYPE: "Выберите файл в формате PDF.",
+  ...uploadFailure,
   UNAUTHORIZED: "Войдите в аккаунт снова, чтобы загрузить файл.",
 });
 
@@ -31,8 +29,18 @@ export const uploadDocument: UploadDocument = (file, onProgress) =>
         return;
       }
       try {
+        const document = JSON.parse(request.responseText) as UploadedDocument;
+        // The current live backend still returns the v1 shape for PDFs.
+        if (document.sourceFormat === undefined && document.pageCountStatus === undefined && uploadFormat(file) === "PDF") {
+          document.sourceFormat = "PDF";
+          document.pageCountStatus = "EXACT";
+        }
+        if (!document.id || !Number.isInteger(document.pageCount) || document.pageCount < 1 ||
+            document.sourceFormat !== uploadFormat(file) || document.pageCountStatus !== "EXACT") {
+          throw new Error("INVALID_RESPONSE");
+        }
         onProgress(100);
-        resolve(JSON.parse(request.responseText) as UploadedDocument);
+        resolve(document);
       } catch {
         reject(new Error("INVALID_RESPONSE"));
       }

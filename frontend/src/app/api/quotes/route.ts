@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (dataSource === "mock") {
-    const pageCount = 12;
+    const pageCount = mockOrderStore.documents.get(documentId)?.pageCount ?? 12;
     const city = user.city.trim().toLocaleLowerCase("ru");
     const offers = printPointFixtures
       .filter((point) => point.city.trim().toLocaleLowerCase("ru") === city)

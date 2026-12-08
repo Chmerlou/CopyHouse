@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { ApiSchema } from "@/shared/api/contract";
+import type { UploadedDocument } from "@/shared/upload-policy";
 import { uploadedDocumentFixture } from "@/shared/api/contract-fixtures";
 import { apiError } from "@/shared/auth/http";
 import {
@@ -25,7 +25,7 @@ export async function GET(
     const document = mockOrderStore.documents.get(documentId) ?? {
       ...uploadedDocumentFixture,
       id: documentId,
-    } satisfies ApiSchema<"Document">;
+    } satisfies UploadedDocument;
     return NextResponse.json(document);
   }
 

@@ -1,10 +1,12 @@
 import type { ApiSchema } from "@/shared/api/contract";
 
+import type { UploadedDocument } from "@/shared/upload-policy";
+
 type IdempotentResult = { bodyKey: string; orderId: string };
 type StoredOrder = { ownerId: string; order: ApiSchema<"OrderClient"> };
 type StoredQuote = { ownerId: string; quote: ApiSchema<"Quote"> };
 type MockOrderStore = {
-  documents: Map<string, ApiSchema<"Document">>;
+  documents: Map<string, UploadedDocument>;
   quotes: Map<string, StoredQuote>;
   orders: Map<string, StoredOrder>;
   idempotency: Map<string, IdempotentResult>;

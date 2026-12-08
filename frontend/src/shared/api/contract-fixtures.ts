@@ -1,3 +1,4 @@
+import type { UploadedDocument } from "@/shared/upload-policy";
 import type { ApiSchema } from "./contract";
 
 export const guestFixture = null;
@@ -75,10 +76,12 @@ export const providerPointFixtures = printPointFixtures.slice(0, 3).map((point) 
 export const uploadedDocumentFixture = {
   id: "65474f8d-e969-4d83-8935-df69d1008069",
   originalName: "lecture.pdf",
+  sourceFormat: "PDF",
+  pageCountStatus: "EXACT",
   sizeBytes: 524_288,
   pageCount: 12,
   createdAt: "2026-11-23T10:00:00.000Z",
-} satisfies ApiSchema<"Document">;
+} satisfies UploadedDocument;
 
 export const apiErrorFixtures = {
   invalidPdf: {

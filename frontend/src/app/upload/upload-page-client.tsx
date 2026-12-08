@@ -1,13 +1,15 @@
 "use client";
 
-import type { UploadedDocument } from "./upload-form";
+import { useRouter } from "next/navigation";
+import { saveUploadedDocument } from "@/shared/order-draft";
+import { routes } from "@/shared/routes";
 import { UploadForm } from "./upload-form";
-import { savePendingDocuments as storePendingDocuments } from "@/shared/order-draft";
 
-export function UploadPageClient() {
-  function savePendingDocuments(documents: UploadedDocument[]) {
-    storePendingDocuments(documents);
-  }
-
-  return <UploadForm onComplete={savePendingDocuments} />;
+export function UploadPageClient({ multiFormat = false }: { multiFormat?: boolean }) {
+  const router = useRouter();
+  return <UploadForm multiFormat={multiFormat} onComplete={([document]) => {
+    if (!document) return;
+    saveUploadedDocument(document);
+    router.push(routes.configure(document.id));
+  }} />;
 }

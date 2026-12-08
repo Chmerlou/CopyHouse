@@ -1,0 +1,67 @@
+.panel { max-width: 640px; }
+
+.panel h1 { font-size: 2rem; }
+
+.connection {
+  margin: 12px 0 24px;
+  color: var(--color-body);
+  line-height: 1.5;
+}
+
+.panel dd span { margin-top: 0; }
+
+.currentStatus { margin: 8px 0 12px; }
+
+.queue { margin: 24px 0; }
+.queue ul { list-style: none; padding: 0; }
+.queue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-faint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .currentStatus > span { animation: status-pulse 320ms ease-out; }
+
+  @keyframes status-pulse {
+    45% { transform: scale(1.05); }
+  }
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.actions button { margin: 0; }
+
+.panel button:disabled {
+  background: var(--color-panel);
+  border-color: var(--color-faint);
+  box-shadow: none;
+  color: var(--color-body);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.dialog {
+  width: min(360px, calc(100% - 32px));
+  margin: auto;
+}
+
+.dialog::backdrop { background: rgb(23 23 23 / 48%); }
+
+@media (max-width: 420px) {
+  .panel dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .panel dl dd { text-align: left; }
+}

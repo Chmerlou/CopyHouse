@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { routeForUser } from "@/shared/auth/contracts";
-import { getCurrentUser } from "@/shared/auth/server";
+import { getCurrentUser, dataSource } from "@/shared/auth/server";
 import { routes } from "@/shared/routes";
 import { UploadPageClient } from "./upload-page-client";
 import { PixelSprite } from "../pixel-sprite";
@@ -27,7 +27,7 @@ async function ProtectedUploadPage() {
       <div className={styles.shell}>
         <p className="work-step">Шаг 1 из 4</p>
         <div className={styles.content}>
-          <UploadPageClient />
+          <UploadPageClient multiFormat={dataSource === "mock"} />
           <aside className={styles.note}>
             <div>
               <strong>Кто увидит файл</strong>
