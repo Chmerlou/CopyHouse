@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiSchema } from "@/shared/api/contract";
-import { readPrintOptions, readSelectedPrintPointId, saveSelectedPrintPointId } from "@/shared/order-draft";
-import { PointRequestError, quoteMatchesOptions, requestQuote, saveQuotedPoint } from "@/shared/print-quote";
+import { readPrintOptions, readSelectedPrintPointId, saveSelectedPrintPointId, type PrintOptions } from "@/shared/order-draft";
+import { PointRequestError, quoteMatchesOptions, requestQuote, saveQuotedPoint, type Quote, type QuoteOffer } from "@/shared/print-quote";
 import { routes } from "@/shared/routes";
+import { PointReviews } from "./point-reviews";
 import styles from "./points.module.css";
 
 type PrintPoint = ApiSchema<"PrintPointPublic">;
 type PrintPointList = ApiSchema<"PrintPointPublicList">;
-type OfferPoint = ApiSchema<"QuoteOffer"> & { id: string };
-type Quote = ApiSchema<"Quote">;
-type CreateQuote = (input: ApiSchema<"QuoteRequest">) => Promise<Quote>;
+type OfferPoint = QuoteOffer & { id: string };
+type CreateQuote = (input: PrintOptions) => Promise<Quote>;
 
 export type ListPrintPoints = (city?: string) => Promise<PrintPoint[]>;
 
@@ -53,6 +53,7 @@ export function PointSelector({
   city,
   showCity = false,
   documentId,
+  reviewsEnabled = false,
   createQuote = requestQuote,
 }: {
   listPrintPoints?: ListPrintPoints;
@@ -62,6 +63,7 @@ export function PointSelector({
   city?: string;
   showCity?: boolean;
   documentId?: string;
+  reviewsEnabled?: boolean;
   createQuote?: CreateQuote;
 }) {
   const [points, setPoints] = useState<Array<PrintPoint | OfferPoint>>([]);
@@ -239,6 +241,7 @@ export function PointSelector({
             ) : (
               <article className={`${styles.point} ${styles.readOnly}`}>{details}</article>
             )}
+            {reviewsEnabled && !("total" in point) && <PointReviews pointId={point.id} city={point.city} />}
           </li>
         );
       })}

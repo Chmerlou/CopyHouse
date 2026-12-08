@@ -69,4 +69,28 @@ describe("OrderView", () => {
     expect(screen.queryByText(issued.pickupCode!)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Оплатить заказ" })).not.toBeInTheDocument();
   });
+
+  it("allows rating an issued order and preserves the draft for retry", async () => {
+    const user = userEvent.setup();
+    const order = orderFixtures[4];
+    const request = vi.spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }));
+    try {
+      render(<OrderView orderId={order.id} loadOrder={async () => order} reviewEnabled />);
+      await user.click(await screen.findByRole("button", { name: "Оставить отзыв" }));
+      await user.click(screen.getByRole("radio", { name: "4 из 5" }));
+      await user.type(screen.getByRole("textbox", { name: "Текст отзыва (необязательно)" }), "Хорошая печать");
+      await user.click(screen.getByRole("button", { name: "Опубликовать отзыв" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Попробуйте ещё раз.");
+      expect(screen.getByRole("radio", { name: "4 из 5" })).toBeChecked();
+      await user.click(screen.getByRole("button", { name: "Опубликовать отзыв" }));
+      expect(await screen.findByText(/Отзыв опубликован/)).toBeVisible();
+      expect(request).toHaveBeenLastCalledWith(`/api/orders/${order.id}/reviews`, expect.objectContaining({
+        body: JSON.stringify({ rating: 4, text: "Хорошая печать" }),
+      }));
+    } finally {
+      request.mockRestore();
+    }
+  });
 });

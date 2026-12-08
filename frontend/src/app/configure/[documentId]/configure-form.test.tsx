@@ -45,6 +45,26 @@ describe("ConfigureForm", () => {
     expect(screen.getByRole("button", { name: "Сравнить цены" })).toBeEnabled();
   });
 
+  it("recalculates from the selected binding and keeps it when continuing", async () => {
+    savePendingDocuments([uploadedDocumentFixture]);
+    const fetchQuote = vi.fn(async (_url: string, init: RequestInit) => {
+      const { bindingType } = JSON.parse(String(init.body));
+      const bindingPrice = bindingType === "GLUE" ? 15000 : 0;
+      return Response.json({
+        ...quote, bindingType, bindingPrice,
+        offers: [{ ...offer, printSubtotal: offer.total, total: offer.total + bindingPrice }],
+      });
+    });
+    vi.stubGlobal("fetch", fetchQuote);
+    const user = userEvent.setup();
+    render(<ConfigureForm documentId={documentId} bindingEnabled />);
+
+    await user.click(screen.getByRole("radio", { name: /Клеевой/ }));
+    expect(await screen.findByText(/198,00/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Сравнить цены" }));
+    expect(readPrintOptions(documentId)?.bindingType).toBe("GLUE");
+  });
+
   it("shows successful DOCX conversion and the returned page count after upload", async () => {
     savePendingDocuments([{
       ...uploadedDocumentFixture,

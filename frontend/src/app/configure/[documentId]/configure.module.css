@@ -157,6 +157,21 @@
   line-height: 1.35;
 }
 
+.bindingFieldset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bindingFieldset .radioOption { min-height: 64px; padding: 10px; }
+.quotePreview {
+  margin-top: 20px;
+  border-top: 1px dashed var(--color-edge);
+  padding-top: 14px;
+  color: var(--color-body);
+  font-size: 13px;
+}
+.quotePreview p, .quotePreview dl, .quotePreview dd { margin: 0; }
+.quotePreview dl { margin-top: 6px; }
+.quotePreview dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.quotePreview dl > div:last-child { font-weight: 800; color: var(--color-heading); }
+.retry { border: 0; padding: 8px 0; text-decoration: underline; cursor: pointer; }
+
 .field {
   margin-top: 28px;
 }

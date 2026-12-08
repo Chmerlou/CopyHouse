@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { getCurrentUser } from "@/shared/auth/server";
+import { dataSource, getCurrentUser } from "@/shared/auth/server";
 import { routes } from "@/shared/routes";
 import { Button, Field } from "@/shared/ui/ui";
 import { PointSelector } from "./point-selector";
@@ -62,6 +62,7 @@ export async function PointsContent({ searchParams }: { searchParams: PointsSear
           city={city || undefined}
           showCity={guest && !city}
           documentId={documentId}
+          reviewsEnabled={dataSource === "mock" && user?.role !== "ADMIN"}
           selectable={canSavePoint}
           continueHref={documentId ? routes.checkout(documentId) : canSavePoint ? browseAction.href : undefined}
           continueLabel={documentId ? "Перейти к подтверждению" : browseAction.label}

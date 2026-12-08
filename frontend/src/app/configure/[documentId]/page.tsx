@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { routeForUser } from "@/shared/auth/contracts";
-import { getCurrentUser } from "@/shared/auth/server";
+import { dataSource, getCurrentUser } from "@/shared/auth/server";
 import { routes } from "@/shared/routes";
 import { ConfigureForm } from "./configure-form";
 import styles from "./configure.module.css";
@@ -32,7 +32,7 @@ async function ProtectedConfigurePage({ params }: { params: Promise<{ documentId
           </Link>
           <p className="work-step">Шаг 2 из 4</p>
         </div>
-        <ConfigureForm documentId={documentId} />
+        <ConfigureForm documentId={documentId} bindingEnabled={dataSource === "mock"} />
       </div>
     </main>
   );

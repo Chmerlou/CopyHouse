@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import type { ApiSchema } from "@/shared/api/contract";
+import type { BindingType } from "@/shared/print-binding";
+import { bindingOptions } from "@/shared/print-binding";
 import { routes } from "@/shared/routes";
 import { OrderTimeline } from "../order-timeline";
 import { requestPayment, type PayOrder } from "../payment-client";
+import { OrderReviewForm } from "./order-review-form";
 import styles from "../../order-flow.module.css";
 
-type Order = ApiSchema<"OrderClient">;
+type Order = ApiSchema<"OrderClient"> & { bindingType?: BindingType; bindingPrice?: number };
 export type LoadOrder = (orderId: string) => Promise<Order>;
 export type { PayOrder } from "../payment-client";
 const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 2 });
@@ -36,11 +39,13 @@ async function requestOrder(orderId: string): Promise<Order> {
   if (!response.ok) throw new Error("load_order_failed");
   return response.json() as Promise<Order>;
 }
-export function OrderView({ orderId, loadOrder = requestOrder, payOrder = requestPayment, paymentRetry = false }: {
+export function OrderView({ orderId, loadOrder = requestOrder, payOrder = requestPayment, paymentRetry = false, reviewEnabled = false, alreadyReviewed = false }: {
   orderId: string;
   loadOrder?: LoadOrder;
   payOrder?: PayOrder;
   paymentRetry?: boolean;
+  reviewEnabled?: boolean;
+  alreadyReviewed?: boolean;
 }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
@@ -151,7 +156,12 @@ export function OrderView({ orderId, loadOrder = requestOrder, payOrder = reques
       <dl className={styles.summary}>
         {!readyForPickup && <div><dt>Точка печати</dt><dd><strong>{order.printPoint.name}</strong><span>{order.printPoint.city}, {order.printPoint.address}</span></dd></div>}
         <div><dt>Файл</dt><dd>{order.document.originalName}</dd></div>
-        <div><dt>Печать</dt><dd>{order.colorMode === "BW" ? "Чёрно-белая" : "Цветная"}, {order.copies} экз.</dd></div>
+        <div><dt>Печать</dt><dd>{order.colorMode === "BW" ? "Чёрно-белая" : "Цветная"}, {order.copies} экз.
+          {order.bindingPrice !== undefined && <span>{money.format(order.subtotal / 100)}</span>}</dd></div>
+        {order.bindingPrice !== undefined && <div><dt>Переплёт</dt><dd>
+          {order.bindingType ? bindingOptions[order.bindingType].label : "Без переплёта"}
+          <span>{money.format(order.bindingPrice / 100)}</span>
+        </dd></div>}
         <div className={styles.total}><dt>Итого</dt><dd>{money.format(order.total / 100)}</dd></div>
       </dl>
       {needsPayment ? <p className={styles.paymentNote}>Тестовая оплата. Деньги не спишутся.</p>
@@ -161,6 +171,7 @@ export function OrderView({ orderId, loadOrder = requestOrder, payOrder = reques
       {needsPayment ? <button ref={actionButton} className={styles.primary} type="button" disabled={paying} onClick={pay}>
         {paying ? "Подтверждаем оплату…" : payError ? "Повторить оплату" : "Оплатить заказ"}
       </button> : null}
+      {reviewEnabled && order.status === "ISSUED" && <OrderReviewForm orderId={orderId} alreadyReviewed={alreadyReviewed} />}
       <div className={styles.orderActions}>
         <Link className={styles.back} href={routes.accountOrders}>Мои заказы</Link>
         {canRefresh ? (

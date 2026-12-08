@@ -23,6 +23,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const order = {
       ...stored.order,
       status: outcome === "SUCCESS" ? "PAID" as const : "CREATED" as const,
+      revision: (stored.order.revision ?? 1) + (stored.order.payment?.status === "FAILED" && outcome === "FAILURE" ? 0 : 1),
       updatedAt: new Date().toISOString(),
       payment: { status: outcome === "SUCCESS" ? "SUCCEEDED" as const : "FAILED" as const, amount: stored.order.total },
     };

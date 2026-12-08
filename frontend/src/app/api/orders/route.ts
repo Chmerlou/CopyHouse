@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { ApiSchema } from "@/shared/api/contract";
+import type { components } from "@/shared/api/schema-v2";
 import { uploadedDocumentFixture } from "@/shared/api/contract-fixtures";
 import { apiError, readJson } from "@/shared/auth/http";
 import { apiBaseUrl, dataSource, getCurrentUser, SESSION_COOKIE } from "@/shared/auth/server";
@@ -37,18 +38,20 @@ export async function POST(request: NextRequest) {
     const quote = storedQuote.quote;
     if (Date.parse(quote.expiresAt) <= Date.now()) return apiError("QUOTE_EXPIRED", "Расчёт устарел, запросите стоимость ещё раз", 409);
     if (quote.city.trim().toLocaleLowerCase("ru") !== user.city.trim().toLocaleLowerCase("ru")) return apiError("CITY_CHANGED", "Город в профиле изменился, запросите стоимость ещё раз", 409);
-    const offer = quote.offers.find((item: ApiSchema<"QuoteOffer">) => item.printPointId === printPointId);
+    const offer = quote.offers.find((item) => item.printPointId === printPointId);
     if (!offer) return apiError("QUOTE_POINT_MISMATCH", "Выбранной точки нет в этом расчёте", 409);
     const document = mockOrderStore.documents.get(quote.documentId) ?? { ...uploadedDocumentFixture, id: quote.documentId };
     const now = new Date().toISOString();
+    const printPoint = { id: offer.printPointId, name: offer.name, city: offer.city, address: offer.address, workingHours: offer.workingHours };
     const order = {
       id: randomUUID(), status: "CREATED", createdAt: now, updatedAt: now,
-      printPoint: { id: offer.printPointId, name: offer.name, city: offer.city, address: offer.address, workingHours: offer.workingHours },
+      printPoint,
       document: { id: document.id, originalName: document.originalName, pageCount: quote.pageCount },
       colorMode: quote.colorMode, copies: quote.copies, pageCount: quote.pageCount,
-      unitPrice: offer.pricePerPage, subtotal: offer.total, commissionBps: 0,
+      unitPrice: offer.pricePerPage, subtotal: offer.printSubtotal, commissionBps: 0,
+      bindingType: quote.bindingType, bindingPrice: quote.bindingPrice, revision: 1,
       commissionAmount: 0, total: offer.total, currency: "RUB", payment: null, pickupCode: null,
-    } satisfies ApiSchema<"OrderClient">;
+    } satisfies components["schemas"]["OrderClient"];
     mockOrderStore.orders.set(order.id, { ownerId: user.id, order });
     mockOrderStore.idempotency.set(idempotencyId, { bodyKey, orderId: order.id });
     return NextResponse.json(order, { status: 201 });

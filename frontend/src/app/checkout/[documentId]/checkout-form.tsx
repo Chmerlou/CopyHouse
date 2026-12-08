@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type MouseEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ApiSchema } from "@/shared/api/contract";
 import { readCheckoutAttempt, readPendingDocuments, readPrintSettings, saveCheckoutAttempt } from "@/shared/order-draft";
+import { bindingOptions, bindingUnavailable } from "@/shared/print-binding";
 import { routes } from "@/shared/routes";
 import { requestPayment, type PayOrder } from "../../orders/payment-client";
 import styles from "../../order-flow.module.css";
@@ -47,7 +48,7 @@ export function CheckoutForm({ documentId, createOrder = requestOrder, payOrder 
   const settings = hydrated ? readPrintSettings(documentId) : null;
   const attempt = useRef<{ settingsId: string; key: string; orderId?: string } | null>(null);
   const locked = useRef(false);
-  const [failure, setFailure] = useState<{ settingsId: string; type: "error" | "recalculate" } | null>(null);
+  const [failure, setFailure] = useState<{ settingsId: string; type: "error" | "recalculate" | "binding" } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const restoreFocus = useRef(false);
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -57,7 +58,7 @@ export function CheckoutForm({ documentId, createOrder = requestOrder, payOrder 
     if (!failure || submitting || !restoreFocus.current) return;
     restoreFocus.current = false;
     if (document.activeElement === document.body) {
-      (failure.type === "recalculate" ? recalculateLink.current : confirmButton.current)?.focus();
+      (failure.type === "error" ? confirmButton.current : recalculateLink.current)?.focus();
     }
   }, [failure, submitting]);
 
@@ -80,7 +81,7 @@ export function CheckoutForm({ documentId, createOrder = requestOrder, payOrder 
   const error = failure?.settingsId === settingsId ? failure.type : null;
 
   async function submit(event: MouseEvent<HTMLButtonElement>) {
-    if (locked.current || error === "recalculate") return;
+    if (locked.current || error === "recalculate" || error === "binding") return;
     restoreFocus.current = document.activeElement === event.currentTarget;
     const saved = attempt.current?.settingsId === settingsId ? attempt.current : readCheckoutAttempt(quoteId, printPointId);
     if (!saved?.orderId && Date.parse(expiresAt) <= Date.now()) {
@@ -97,7 +98,8 @@ export function CheckoutForm({ documentId, createOrder = requestOrder, payOrder 
     try {
       orderId = current.orderId ?? (await createOrder({ quoteId, printPointId }, current.key)).id;
     } catch (reason) {
-      setFailure({ settingsId, type: reason instanceof Error && quoteConflicts.has(reason.message) ? "recalculate" : "error" });
+      const code = reason instanceof Error ? reason.message : "";
+      setFailure({ settingsId, type: code === "BINDING_UNAVAILABLE" ? "binding" : quoteConflicts.has(code) ? "recalculate" : "error" });
       locked.current = false;
       setSubmitting(false);
       return;
@@ -120,13 +122,23 @@ export function CheckoutForm({ documentId, createOrder = requestOrder, payOrder 
         <div><dt>Файл</dt><dd><strong>{documentInfo.originalName}</strong><span>{documentInfo.pageCount} стр.</span></dd></div>
         <div><dt>Точка печати</dt><dd><strong>{settings.printPointName}</strong><span>{settings.printPointAddress}</span></dd></div>
         <div><dt>Печать</dt><dd><strong>{settings.colorMode === "BW" ? "Чёрно-белая" : "Цветная"}, {settings.copies} экз.</strong>
-          <span>{money.format(settings.pricePerPage / 100)} за страницу</span></dd></div>
+          <span>{money.format(settings.pricePerPage / 100)} за страницу</span>
+          {settings.printSubtotal !== undefined && <span>{money.format(settings.printSubtotal / 100)}</span>}</dd></div>
+        {settings.bindingPrice !== undefined && <div><dt>Переплёт</dt><dd>
+          {settings.bindingType ? bindingOptions[settings.bindingType].label : "Без переплёта"}
+          <span>{money.format(settings.bindingPrice / 100)}</span>
+        </dd></div>}
       </dl>
       <div className={styles.checkoutBar}>
         <dl className={styles.checkoutTotal}><div className={styles.total}><dt>Итого</dt><dd>{money.format(settings.total / 100)}</dd></div></dl>
         <p className={styles.paymentNote} id="checkout-payment-note">Тестовая оплата. Деньги не спишутся.</p>
         {error === "error" ? <p className={styles.error} role="alert">Не удалось оформить заказ. Попробуйте ещё раз.</p> : null}
-        {error === "recalculate" ? (
+        {error === "binding" ? (
+          <>
+            <p className={styles.error} role="alert">{bindingUnavailable}</p>
+            <Link ref={recalculateLink} className={styles.secondary} href={routes.configure(documentId)}>Изменить переплёт</Link>
+          </>
+        ) : error === "recalculate" ? (
           <>
             <p className={styles.error} role="alert">Нужно обновить расчёт. Вернитесь к выбору точки, чтобы проверить цену и доступность.</p>
             <Link ref={recalculateLink} className={styles.secondary} href={routes.orderPoints(documentId)}>Пересчитать цены</Link>

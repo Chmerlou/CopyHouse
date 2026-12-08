@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import type { ApiSchema } from "@/shared/api/contract";
+import type { components } from "@/shared/api/schema-v2";
 import { printPointFixtures } from "@/shared/api/contract-fixtures";
+import { fieldError } from "@/shared/auth/field-error";
 import { apiError, readJson } from "@/shared/auth/http";
+import { bindingOptions } from "@/shared/print-binding";
 import {
   apiBaseUrl,
   dataSource,
@@ -20,6 +22,7 @@ export async function POST(request: NextRequest) {
   const documentId = body?.documentId;
   const colorMode = body?.colorMode;
   const copies = body?.copies;
+  const bindingType = body?.bindingType ?? null;
   if (
     typeof documentId !== "string"
     || !documentId.trim()
@@ -32,6 +35,10 @@ export async function POST(request: NextRequest) {
   }
 
   if (dataSource === "mock") {
+    if (bindingType !== null && bindingType !== "GLUE" && bindingType !== "SPIRAL") {
+      return fieldError("bindingType", "Выберите переплёт: без переплёта, клеевой или пружина");
+    }
+    const bindingPrice = bindingType ? bindingOptions[bindingType].price : 0;
     const pageCount = mockOrderStore.documents.get(documentId)?.pageCount ?? 12;
     const city = user.city.trim().toLocaleLowerCase("ru");
     const offers = printPointFixtures
@@ -40,6 +47,7 @@ export async function POST(request: NextRequest) {
         const pricePerPage = colorMode === "BW"
           ? point.pricePerPageBw
           : point.pricePerPageColor;
+        const printSubtotal = pageCount * Number(copies) * pricePerPage;
         return {
           printPointId: point.id,
           name: point.name,
@@ -47,7 +55,8 @@ export async function POST(request: NextRequest) {
           address: point.address,
           workingHours: point.workingHours,
           pricePerPage,
-          total: pageCount * Number(copies) * pricePerPage,
+          printSubtotal,
+          total: printSubtotal + bindingPrice,
         };
       });
     const quote = {
@@ -58,8 +67,10 @@ export async function POST(request: NextRequest) {
       pageCount,
       colorMode,
       copies: Number(copies),
+      bindingType,
+      bindingPrice,
       offers,
-    } satisfies ApiSchema<"Quote">;
+    } satisfies components["schemas"]["Quote"];
     mockOrderStore.quotes.set(quote.id, { ownerId: user.id, quote });
     return NextResponse.json(quote, { status: 201 });
   }

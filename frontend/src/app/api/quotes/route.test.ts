@@ -77,4 +77,10 @@ describe("POST /api/quotes", () => {
       code: "VALIDATION_ERROR",
     }));
   });
+
+  it.each(["", "WIRE"])("rejects invalid binding types: %s", async (bindingType) => {
+    const response = await POST(quoteRequest({ documentId: "document-id", colorMode: "BW", copies: 1, bindingType }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ details: [{ field: "bindingType" }] });
+  });
 });

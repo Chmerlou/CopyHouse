@@ -1,6 +1,7 @@
 import type { ApiSchema } from "./api/contract";
 
 import type { UploadedDocument } from "./upload-policy";
+import type { BindingType } from "./print-binding";
 
 export const PENDING_DOCUMENTS_KEY = "copyhouse.pendingDocumentIds";
 export const SELECTED_PRINT_POINT_KEY = "copyhouse.selectedPrintPointId";
@@ -8,7 +9,7 @@ const PRINT_SETTINGS_KEY = "copyhouse.printSettings";
 const legacyPdfDecoder = new TextDecoder("utf-8", { fatal: true });
 
 export type PendingDocument = ApiSchema<"Document"> & Partial<Pick<UploadedDocument, "sourceFormat" | "pageCountStatus">> & { catalogPrintPointId?: string };
-export type PrintOptions = ApiSchema<"QuoteRequest">;
+export type PrintOptions = ApiSchema<"QuoteRequest"> & { bindingType?: BindingType };
 
 export type StoredPrintSettings = PrintOptions & {
   quoteId: string;
@@ -16,6 +17,8 @@ export type StoredPrintSettings = PrintOptions & {
   printPointName: string;
   printPointAddress: string;
   pricePerPage: number;
+  printSubtotal?: number;
+  bindingPrice?: number;
   total: number;
   expiresAt: string;
 };
@@ -88,8 +91,8 @@ function saveDraft(settings: StoredPrintSettings | PrintOptions) {
   }));
 }
 
-export function savePrintOptions({ documentId, colorMode, copies }: PrintOptions) {
-  saveDraft({ documentId, colorMode, copies });
+export function savePrintOptions(options: PrintOptions) {
+  saveDraft(options);
 }
 
 export function savePrintSettings(settings: StoredPrintSettings) {
@@ -101,7 +104,11 @@ export function readPrintOptions(documentId: string): PrintOptions | null {
   if (!settings || settings.documentId !== documentId
     || (settings.colorMode !== "BW" && settings.colorMode !== "COLOR")
     || !Number.isInteger(settings.copies) || settings.copies < 1 || settings.copies > 100) return null;
-  return { documentId, colorMode: settings.colorMode, copies: settings.copies };
+  const { colorMode, copies, bindingType } = settings;
+  return {
+    documentId, colorMode, copies,
+    ...(bindingType === "GLUE" || bindingType === "SPIRAL" || bindingType === null ? { bindingType } : {}),
+  };
 }
 
 export function readPrintSettings(documentId: string) {
