@@ -40,7 +40,7 @@ class DocumentsController {
   @Get(':documentId/file')
   async download(request, documentId, response) {
     const file = await this.documents.openFile(request.user, documentId);
-    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Type', file.contentType || 'application/pdf');
     response.setHeader('Content-Disposition', contentDisposition(file.originalName));
     response.sendFile(file.absolutePath);
   }

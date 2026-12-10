@@ -5,6 +5,7 @@ const { isUuid } = require('../common/ids');
 const { pageResult, parseLimit, parsePage, parseSearch } = require('../common/pagination');
 const { isValidCity, normalizeCity } = require('../common/user-input');
 const { toOwnerPoint } = require('./present');
+const { publicRating } = require('../reviews/rating');
 
 @Injectable()
 class PrintPointsService {
@@ -151,6 +152,7 @@ function toPublicPoint(point) {
     workingHours: point.workingHours,
     pricePerPageBw: point.pricePerPageBw,
     pricePerPageColor: point.pricePerPageColor,
+    ...publicRating(point),
   };
 }
 

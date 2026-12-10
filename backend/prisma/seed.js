@@ -70,6 +70,17 @@ async function main() {
     });
   }
 
+  await prisma.bindingType.upsert({
+    where: { code: 'GLUE' },
+    update: { priceKopecks: 15000, isActive: true },
+    create: { code: 'GLUE', priceKopecks: 15000, isActive: true },
+  });
+  await prisma.bindingType.upsert({
+    where: { code: 'SPIRAL' },
+    update: { priceKopecks: 20000, isActive: true },
+    create: { code: 'SPIRAL', priceKopecks: 20000, isActive: true },
+  });
+
   for (const point of points) {
     await prisma.printPoint.upsert({
       where: { id: point.id },

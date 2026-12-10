@@ -8,10 +8,30 @@ describe('calculatePrice', () => {
       ok: true,
       unitPrice: 500,
       subtotal: 10000,
+      printSubtotal: 10000,
+      bindingPrice: 0,
       commissionBps: 0,
       commissionAmount: 0,
       total: 10000,
       currency: 'RUB',
+    });
+  });
+
+  it('adds binding once and withholds commission from the combined sum', () => {
+    expect(
+      calculatePrice({
+        pageCount: 10,
+        copies: 2,
+        unitPrice: 500,
+        commissionBps: 1000,
+        bindingPrice: 15000,
+      }),
+    ).toMatchObject({
+      subtotal: 10000,
+      printSubtotal: 10000,
+      bindingPrice: 15000,
+      commissionAmount: 2500,
+      total: 25000,
     });
   });
 

@@ -29,6 +29,11 @@ class ApiExceptionFilter {
         response.status(statusCode).json(payload);
         return;
       }
+      if (statusCode === 413) {
+        const body = errorBody('FILE_TOO_LARGE');
+        response.status(body.statusCode).json(body);
+        return;
+      }
 
       response.status(statusCode).json({
         statusCode,

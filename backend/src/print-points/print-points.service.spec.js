@@ -47,6 +47,7 @@ describe('PrintPointsService catalog', () => {
           workingHours: '09:00–21:00',
           pricePerPageBw: 300,
           pricePerPageColor: 1500,
+          ratingCount: 0,
         },
       ],
       pagination: { page: 1, limit: 20, totalItems: 1, totalPages: 1 },

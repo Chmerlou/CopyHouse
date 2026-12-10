@@ -27,7 +27,7 @@ function qualifyingOrderWhere(documentId, ownerId) {
       { status: { in: PAID_STATUSES } },
       {
         status: 'CANCELLED',
-        payment: { status: { in: ['SUCCEEDED', 'REFUNDED'] } },
+        payment: { status: 'REFUNDED' },
       },
     ],
   };

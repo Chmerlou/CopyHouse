@@ -5,6 +5,7 @@ const swaggerUi = require('swagger-ui-express');
 const { NestFactory } = require('@nestjs/core');
 const { AppModule } = require('./app.module');
 const { ApiExceptionFilter } = require('./common/api-exception.filter');
+const { RealtimeGateway } = require('./realtime/realtime.gateway');
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -18,6 +19,7 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
+  app.get(RealtimeGateway).attach(app.getHttpServer());
 }
 
 bootstrap();

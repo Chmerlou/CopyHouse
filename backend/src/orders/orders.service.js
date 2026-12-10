@@ -7,14 +7,16 @@ const { parseDate, parseSort } = require('../common/list-query');
 const { pageResult, parseLimit, parsePage } = require('../common/pagination');
 const { normalizeCity } = require('../common/user-input');
 const { calculatePrice, rateFor } = require('../pricing/price');
+const { RealtimeService } = require('../realtime/realtime.service');
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 const ORDER_STATUSES = new Set(['CREATED', 'PAID', 'PRINTING', 'READY', 'ISSUED', 'CANCELLED']);
 
 @Injectable()
 class OrdersService {
-  constructor(prisma) {
+  constructor(prisma, realtime) {
     this.prisma = prisma;
+    this.realtime = realtime || { publish() { return Promise.resolve(); } };
   }
 
   async create(user, body, idempotencyKey) {
@@ -34,6 +36,7 @@ class OrdersService {
       const responseBody = await this.prisma.$transaction((tx) =>
         this.placeOrder(tx, user, quoteId, printPointId, claim.id),
       );
+      await this.realtime.publish(responseBody.id, 'created');
       return { statusCode: 201, body: responseBody };
     } catch (error) {
       await Promise.resolve(
@@ -104,10 +107,10 @@ class OrdersService {
       });
     }
     await this.findOwnOrder(user, orderId);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const current = await tx.order.findUnique({ where: { id: orderId }, include: orderInclude });
       if (current.payment && current.payment.status === 'SUCCEEDED') {
-        if (outcome === 'SUCCESS') return toOrderClient(current);
+        if (outcome === 'SUCCESS') return { order: current, kind: null };
         throw apiError('PAYMENT_ALREADY_SUCCEEDED');
       }
       if (current.status !== 'CREATED') {
@@ -126,15 +129,23 @@ class OrdersService {
         where: { id: payment.id },
         data: { status: outcome === 'SUCCESS' ? 'SUCCEEDED' : 'FAILED' },
       });
-      const updated = outcome === 'SUCCESS'
-        ? await tx.order.update({
-            where: { id: current.id },
-            data: { status: 'PAID' },
-            include: orderInclude,
-          })
-        : await tx.order.findUnique({ where: { id: current.id }, include: orderInclude });
-      return toOrderClient(updated);
+      const kind = outcome === 'SUCCESS' ? 'paid' : 'payment_failed';
+      const updated = await tx.order.update({
+        where: { id: current.id },
+        data: outcome === 'SUCCESS'
+          ? { status: 'PAID', revision: { increment: 1 } }
+          : { revision: { increment: 1 } },
+        include: orderInclude,
+      });
+      await tx.orderEvent.create({
+        data: { orderId: updated.id, revision: updated.revision, kind },
+      });
+      return { order: updated, kind };
     });
+    if (result.kind) {
+      await this.realtime.publish(result.order.id, result.kind);
+    }
+    return toOrderClient(result.order);
   }
 
   async cancel(user, orderId) {
@@ -142,11 +153,18 @@ class OrdersService {
     if (order.status !== 'CREATED' || (order.payment && order.payment.status === 'SUCCEEDED')) {
       throw apiError('ORDER_NOT_CANCELLABLE');
     }
-    const updated = await this.prisma.order.update({
-      where: { id: order.id },
-      data: { status: 'CANCELLED' },
-      include: orderInclude,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.order.update({
+        where: { id: order.id },
+        data: { status: 'CANCELLED', revision: { increment: 1 } },
+        include: orderInclude,
+      });
+      await tx.orderEvent.create({
+        data: { orderId: row.id, revision: row.revision, kind: 'client_cancel' },
+      });
+      return row;
     });
+    await this.realtime.publish(updated.id, 'client_cancel');
     return toOrderClient(updated);
   }
 
@@ -230,9 +248,6 @@ class OrdersService {
     if (quote.expiresAt.getTime() <= Date.now()) {
       throw apiError('QUOTE_EXPIRED');
     }
-    if (normalizeCity(user.city).toLowerCase() !== normalizeCity(quote.city).toLowerCase()) {
-      throw apiError('CITY_CHANGED');
-    }
 
     const offer = quote.offers.find((item) => item.printPointId === printPointId);
     if (!offer) {
@@ -242,9 +257,6 @@ class OrdersService {
     const point = await tx.printPoint.findUnique({ where: { id: printPointId } });
     if (!point) {
       throw apiError('PRINT_POINT_NOT_FOUND');
-    }
-    if (normalizeCity(point.city).toLowerCase() !== normalizeCity(quote.city).toLowerCase()) {
-      throw apiError('CITY_CHANGED');
     }
     if (point.status !== 'APPROVED') {
       throw apiError('PRINT_POINT_NOT_APPROVED');
@@ -258,19 +270,41 @@ class OrdersService {
       throw apiError('TARIFF_MISSING');
     }
 
+    const bindingPrice = quote.bindingPrice || 0;
+    if (quote.bindingType) {
+      const binding = await tx.bindingType.findUnique({ where: { code: quote.bindingType } });
+      if (!binding || !binding.isActive) {
+        throw apiError('BINDING_UNAVAILABLE');
+      }
+      if (binding.priceKopecks !== bindingPrice) {
+        throw apiError('PRICE_CHANGED');
+      }
+    }
+
     const price = calculatePrice({
       pageCount: quote.pageCount,
       copies: quote.copies,
       unitPrice,
       commissionBps: point.commissionBps,
+      bindingPrice,
     });
     if (!price.ok) {
       throw apiError('VALIDATION_ERROR', {
         details: [{ field: 'quoteId', message: 'Сумма слишком большая' }],
       });
     }
-    if (price.unitPrice !== offer.pricePerPage || price.total !== offer.total) {
+    if (
+      price.unitPrice !== offer.pricePerPage
+      || price.subtotal !== offer.printSubtotal
+      || price.total !== offer.total
+    ) {
       throw apiError('PRICE_CHANGED');
+    }
+    const profileCity = normalizeCity(user.city).toLowerCase();
+    const quoteCity = normalizeCity(quote.city).toLowerCase();
+    const pointCity = normalizeCity(point.city).toLowerCase();
+    if (profileCity !== quoteCity || pointCity !== quoteCity) {
+      throw apiError('CITY_CHANGED');
     }
 
     const order = await tx.order.create({
@@ -287,9 +321,15 @@ class OrdersService {
         commissionAmount: price.commissionAmount,
         total: price.total,
         currency: 'RUB',
+        bindingType: quote.bindingType || null,
+        bindingPrice,
+        revision: 1,
         status: 'CREATED',
       },
       include: orderInclude,
+    });
+    await tx.orderEvent.create({
+      data: { orderId: order.id, revision: order.revision, kind: 'created' },
     });
 
     const responseBody = toOrderClient(order);
@@ -306,7 +346,7 @@ class OrdersService {
   }
 }
 
-const orderInclude = { printPoint: true, document: true, payment: true };
+const orderInclude = { printPoint: true, document: true, payment: true, user: true };
 
 function orderDetails(quoteId, printPointId, idempotencyKey) {
   const details = [];
@@ -364,6 +404,9 @@ function toOrderClient(order) {
     commissionBps: order.commissionBps,
     commissionAmount: order.commissionAmount,
     total: order.total,
+    bindingType: order.bindingType || null,
+    bindingPrice: order.bindingPrice || 0,
+    revision: order.revision,
     currency: order.currency,
     payment: order.payment
       ? { status: order.payment.status, amount: order.payment.amount }
@@ -381,5 +424,6 @@ function toOrderPoint(order) {
 }
 
 Inject(PrismaService)(OrdersService, undefined, 0);
+Inject(RealtimeService)(OrdersService, undefined, 1);
 
 module.exports = { OrdersService, toOrderClient, toOrderPoint };

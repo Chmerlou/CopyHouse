@@ -1,4 +1,4 @@
-const { NotFoundException } = require('@nestjs/common');
+const { NotFoundException, PayloadTooLargeException } = require('@nestjs/common');
 const { MulterError } = require('multer');
 const { ApiExceptionFilter } = require('./api-exception.filter');
 const { apiError } = require('./api-error');
@@ -61,8 +61,25 @@ describe('ApiExceptionFilter', () => {
     filter.catch(new MulterError('LIMIT_FILE_SIZE'), host);
 
     expect(response.status).toHaveBeenCalledWith(413);
-    expect(response.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'FILE_TOO_LARGE' }),
-    );
+    expect(response.json).toHaveBeenCalledWith({
+      statusCode: 413,
+      code: 'FILE_TOO_LARGE',
+      error: 'Payload Too Large',
+      message: 'Максимальный размер файла — 50 МБ',
+    });
+  });
+
+  it('replaces the English Nest upload message with the catalog text', () => {
+    const { response, host } = capture();
+
+    filter.catch(new PayloadTooLargeException('File too large'), host);
+
+    expect(response.status).toHaveBeenCalledWith(413);
+    expect(response.json).toHaveBeenCalledWith({
+      statusCode: 413,
+      code: 'FILE_TOO_LARGE',
+      error: 'Payload Too Large',
+      message: 'Максимальный размер файла — 50 МБ',
+    });
   });
 });

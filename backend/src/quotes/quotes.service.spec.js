@@ -19,6 +19,7 @@ describe('QuotesService', () => {
     const prisma = {
       document: { findUnique: jest.fn() },
       printPoint: { findMany: jest.fn().mockResolvedValue([POINT]) },
+      bindingType: { findUnique: jest.fn() },
       quote: {
         create: jest.fn().mockImplementation(({ data }) =>
           Promise.resolve({
@@ -29,6 +30,8 @@ describe('QuotesService', () => {
             pageCount: data.pageCount,
             colorMode: data.colorMode,
             copies: data.copies,
+            bindingType: data.bindingType,
+            bindingPrice: data.bindingPrice,
             offers: data.offers.create.map((offer) => ({ ...offer, printPoint: POINT })),
           }),
         ),
@@ -92,8 +95,14 @@ describe('QuotesService', () => {
       }),
     );
     expect(quote.offers).toEqual([
-      expect.objectContaining({ printPointId: POINT_ID, pricePerPage: 500, total: 10000 }),
+      expect.objectContaining({
+        printPointId: POINT_ID,
+        pricePerPage: 500,
+        printSubtotal: 10000,
+        total: 10000,
+      }),
     ]);
+    expect(quote.bindingPrice).toBe(0);
     expect(quote.city).toBe('Калуга');
     expect(quote.pageCount).toBe(10);
   });

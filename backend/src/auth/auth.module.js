@@ -21,7 +21,7 @@ const { RolesGuard } = require('./roles.guard');
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, RolesGuard],
-  exports: [RolesGuard],
+  exports: [RolesGuard, JwtModule],
 })
 class AuthModule {}
 

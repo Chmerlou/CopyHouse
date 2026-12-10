@@ -4,58 +4,129 @@ const { randomUUID } = require('crypto');
 const { Injectable, Inject } = require('@nestjs/common');
 const { PrismaService } = require('../prisma/prisma.service');
 const { apiError } = require('../common/api-error');
-const { looksLikePdf, countPdfPages } = require('./pdf');
+const { countPdfPages } = require('./pdf');
+const { classifyUpload } = require('./classify');
+const { convertDocxToPdf } = require('./convert-docx');
+const { imageToPdf } = require('./image-pdf');
 const { fileAccess, qualifyingOrderWhere } = require('./access');
+
+const SOURCE_MIME = {
+  PDF: 'application/pdf',
+  DOCX: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  JPEG: 'image/jpeg',
+  PNG: 'image/png',
+};
 
 @Injectable()
 class DocumentsService {
   constructor(prisma) {
     this.prisma = prisma;
+    this.convertDocx = convertDocxToPdf;
+    this.renderImage = imageToPdf;
   }
 
   async upload(user, file) {
     if (!file || !file.buffer) {
       throw apiError('VALIDATION_ERROR', {
-        details: [{ field: 'file', message: 'Приложите PDF-файл' }],
+        details: [{ field: 'file', message: 'Приложите файл' }],
       });
     }
-    if (!looksLikePdf(file)) {
-      throw apiError('UNSUPPORTED_FILE_TYPE');
+    const classified = classifyUpload(file);
+    if (classified.error === 'VALIDATION_ERROR') {
+      throw apiError('VALIDATION_ERROR', {
+        details: [{ field: 'file', message: 'Приложите файл' }],
+      });
+    }
+    if (classified.error) {
+      throw apiError(classified.error);
     }
 
-    let pageCount;
-    try {
-      pageCount = await countPdfPages(file.buffer);
-    } catch {
-      throw apiError('INVALID_PDF');
-    }
-    if (!pageCount || pageCount < 1) {
-      throw apiError('EMPTY_PDF');
-    }
-
+    const prepared = await this.prepare(classified.kind, file);
     const id = randomUUID();
-    const storageKey = path.posix.join('documents', `${id}.pdf`);
-    const absolutePath = this.absolutePath(storageKey);
-    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
-    await fs.writeFile(absolutePath, file.buffer);
-
+    const sourceKey = path.posix.join('documents', `${id}${sourceExtension(classified.kind)}`);
+    const printKey = classified.kind === 'PDF' ? sourceKey : path.posix.join('documents', `${id}.pdf`);
+    const written = [];
     try {
+      await this.writeBytes(sourceKey, prepared.source);
+      written.push(sourceKey);
+      if (printKey !== sourceKey) {
+        await this.writeBytes(printKey, prepared.print);
+        written.push(printKey);
+      }
       const document = await this.prisma.document.create({
         data: {
           id,
           userId: user.id,
-          originalName: file.originalname || 'document.pdf',
-          storageKey,
-          mimeType: 'application/pdf',
+          originalName: file.originalname || defaultName(classified.kind),
+          sourceStorageKey: sourceKey,
+          printStorageKey: printKey,
+          mimeType: SOURCE_MIME[classified.kind],
+          sourceFormat: classified.kind,
           sizeBytes: file.size || file.buffer.length,
-          pageCount,
+          pageCount: prepared.pageCount,
+          pageCountStatus: 'EXACT',
         },
       });
       return toDocument(document);
     } catch (error) {
-      await fs.unlink(absolutePath).catch(() => undefined);
+      await Promise.all(written.map((key) => fs.unlink(this.absolutePath(key)).catch(() => undefined)));
       throw error;
     }
+  }
+
+  async prepare(kind, file) {
+    if (kind === 'PDF') {
+      let pageCount;
+      try {
+        pageCount = await countPdfPages(file.buffer);
+      } catch {
+        throw apiError('INVALID_PDF');
+      }
+      if (!pageCount || pageCount < 1) {
+        throw apiError('EMPTY_PDF');
+      }
+      return { source: file.buffer, print: file.buffer, pageCount };
+    }
+    if (kind === 'DOCX') {
+      return this.prepareDocx(file.buffer);
+    }
+    try {
+      const print = await withTimeout(this.renderImage(file.buffer, kind), 20000);
+      return { source: file.buffer, print, pageCount: 1 };
+    } catch (error) {
+      if (error && error.code === 'TIMEOUT') {
+        throw apiError('CONVERSION_TIMEOUT');
+      }
+      throw apiError('CONVERSION_FAILED');
+    }
+  }
+
+  async prepareDocx(buffer) {
+    let pdf;
+    try {
+      pdf = await this.convertDocx(buffer);
+    } catch (error) {
+      if (error && error.code === 'TIMEOUT') {
+        throw apiError('CONVERSION_TIMEOUT');
+      }
+      throw apiError('CONVERSION_FAILED');
+    }
+    let pageCount;
+    try {
+      pageCount = await countPdfPages(pdf);
+    } catch {
+      throw apiError('CONVERSION_FAILED');
+    }
+    if (!pageCount || pageCount < 1) {
+      throw apiError('EMPTY_DOCUMENT');
+    }
+    return { source: buffer, print: pdf, pageCount };
+  }
+
+  async writeBytes(storageKey, bytes) {
+    const absolutePath = this.absolutePath(storageKey);
+    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    await fs.writeFile(absolutePath, bytes);
   }
 
   async getOwn(user, documentId) {
@@ -83,9 +154,12 @@ class DocumentsService {
       throw apiError(decision);
     }
 
+    const forPoint = user.role === 'PrintProvider';
+    const storageKey = forPoint ? document.printStorageKey : document.sourceStorageKey;
     return {
-      absolutePath: this.absolutePath(document.storageKey),
-      originalName: document.originalName,
+      absolutePath: this.absolutePath(storageKey),
+      originalName: forPoint ? pdfDownloadName(document.originalName) : document.originalName,
+      contentType: forPoint ? 'application/pdf' : document.mimeType,
     };
   }
 
@@ -112,10 +186,49 @@ function toDocument(document) {
   return {
     id: document.id,
     originalName: document.originalName,
+    sourceFormat: document.sourceFormat,
     sizeBytes: document.sizeBytes,
     pageCount: document.pageCount,
+    pageCountStatus: document.pageCountStatus,
     createdAt: document.createdAt.toISOString(),
   };
+}
+
+function sourceExtension(kind) {
+  if (kind === 'DOCX') return '.docx';
+  if (kind === 'JPEG') return '.jpg';
+  if (kind === 'PNG') return '.png';
+  return '.pdf';
+}
+
+function defaultName(kind) {
+  return `document${sourceExtension(kind)}`;
+}
+
+function pdfDownloadName(originalName) {
+  const source = originalName || 'document';
+  const base = source.replace(/\.[^.]+$/, '') || 'document';
+  return `${base}.pdf`;
+}
+
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const error = new Error('timeout');
+      error.code = 'TIMEOUT';
+      reject(error);
+    }, ms);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function isUuid(value) {

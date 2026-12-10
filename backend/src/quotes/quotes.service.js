@@ -17,10 +17,15 @@ class QuotesService {
     const documentId = body && body.documentId;
     const colorMode = body && body.colorMode;
     const copies = body && body.copies;
+    const binding = readBinding(body);
     const details = quoteDetails(documentId, colorMode, copies);
+    if (binding.error) {
+      details.push(binding.error);
+    }
     if (details.length > 0) {
       throw apiError('VALIDATION_ERROR', { details });
     }
+    const bindingPrice = await bindingPriceOf(this.prisma, binding.bindingType);
 
     const document = await this.prisma.document.findUnique({ where: { id: documentId } });
     if (!document) {
@@ -48,6 +53,7 @@ class QuotesService {
         copies,
         unitPrice: rateFor(colorMode, point),
         commissionBps: point.commissionBps,
+        bindingPrice,
       });
       if (!price.ok) {
         throw apiError('VALIDATION_ERROR', {
@@ -57,6 +63,7 @@ class QuotesService {
       return {
         printPointId: point.id,
         pricePerPage: price.unitPrice,
+        printSubtotal: price.subtotal,
         total: price.total,
       };
     });
@@ -69,6 +76,8 @@ class QuotesService {
         pageCount: document.pageCount,
         colorMode,
         copies,
+        bindingType: binding.bindingType,
+        bindingPrice,
         expiresAt: new Date(Date.now() + QUOTE_TTL_MS),
         offers: { create: offers },
       },
@@ -77,6 +86,32 @@ class QuotesService {
 
     return toQuote(quote);
   }
+}
+
+async function bindingPriceOf(prisma, bindingType) {
+  if (!bindingType) {
+    return 0;
+  }
+  const row = await prisma.bindingType.findUnique({ where: { code: bindingType } });
+  if (!row || !row.isActive) {
+    throw apiError('BINDING_UNAVAILABLE');
+  }
+  return row.priceKopecks;
+}
+
+function readBinding(body) {
+  if (!body || body.bindingType === undefined || body.bindingType === null) {
+    return { bindingType: null };
+  }
+  if (body.bindingType !== 'GLUE' && body.bindingType !== 'SPIRAL') {
+    return {
+      error: {
+        field: 'bindingType',
+        message: 'Выберите переплёт: без переплёта, клеевой или пружина',
+      },
+    };
+  }
+  return { bindingType: body.bindingType };
 }
 
 function quoteDetails(documentId, colorMode, copies) {
@@ -110,6 +145,8 @@ function toQuote(quote) {
     pageCount: quote.pageCount,
     colorMode: quote.colorMode,
     copies: quote.copies,
+    bindingType: quote.bindingType || null,
+    bindingPrice: quote.bindingPrice || 0,
     offers: offers.map((offer) => ({
       printPointId: offer.printPointId,
       name: offer.printPoint.name,
@@ -117,6 +154,7 @@ function toQuote(quote) {
       address: offer.printPoint.address,
       workingHours: offer.printPoint.workingHours,
       pricePerPage: offer.pricePerPage,
+      printSubtotal: offer.printSubtotal,
       total: offer.total,
     })),
   };

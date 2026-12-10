@@ -5,7 +5,7 @@ const ORDER = {
   status: 'PAID',
   createdAt: new Date('2026-11-26T10:00:00.000Z'),
   updatedAt: new Date('2026-11-26T10:00:00.000Z'),
-  printPoint: { id: 'point-1', name: 'Лист', city: 'Калуга', address: 'Кирова, 20' },
+  printPoint: { id: 'point-1', name: 'Лист', city: 'Калуга', address: 'Кирова, 20', ownerId: 'owner-1' },
   document: { id: 'doc-1', originalName: 'a.pdf', pageCount: 2 },
   colorMode: 'BW',
   copies: 1,
@@ -39,7 +39,10 @@ describe('PointOrdersService list', () => {
     expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         printPoint: { ownerId: 'owner-1' },
-        status: { in: ['PAID', 'PRINTING', 'READY', 'ISSUED', 'CANCELLED'] },
+        OR: [
+          { status: { in: ['PAID', 'PRINTING', 'READY', 'ISSUED'] } },
+          { status: 'CANCELLED', payment: { status: 'REFUNDED' } },
+        ],
       },
       orderBy: { createdAt: 'desc' },
     }));
@@ -65,6 +68,28 @@ describe('PointOrdersService list', () => {
       }),
       orderBy: { createdAt: 'asc' },
     }));
+  });
+
+  it('rejects a filter for an unpaid order before reading orders', async () => {
+    const { service, prisma } = createService();
+
+    await expect(service.list({ id: 'owner-1' }, { status: 'CREATED' })).rejects.toMatchObject({
+      response: { code: 'VALIDATION_ERROR', statusCode: 400 },
+    });
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
+  });
+
+  it('hides an unpaid order card with its own code', async () => {
+    const prisma = {
+      order: {
+        findUnique: jest.fn().mockResolvedValue({ ...ORDER, status: 'CREATED' }),
+      },
+    };
+    const service = new PointOrdersService(prisma);
+
+    await expect(service.getOne({ id: 'owner-1' }, ORDER.id)).rejects.toMatchObject({
+      response: { code: 'ORDER_NOT_VISIBLE', statusCode: 404 },
+    });
   });
 
   it('rejects an unknown sort field before reading orders', async () => {

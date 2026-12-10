@@ -21,7 +21,9 @@ function quote(overrides = {}) {
     colorMode: 'BW',
     copies: 2,
     expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-    offers: [{ printPointId: POINT_ID, pricePerPage: 500, total: 10000 }],
+    bindingType: null,
+    bindingPrice: 0,
+    offers: [{ printPointId: POINT_ID, pricePerPage: 500, printSubtotal: 10000, total: 10000 }],
     ...overrides,
   };
 }
@@ -53,6 +55,8 @@ describe('OrdersService', () => {
       },
       quote: { findUnique: jest.fn().mockResolvedValue(quote()) },
       printPoint: { findUnique: jest.fn().mockResolvedValue(point()) },
+      bindingType: { findUnique: jest.fn() },
+      orderEvent: { create: jest.fn().mockResolvedValue({}) },
       order: {
         create: jest.fn().mockImplementation(({ data }) =>
           Promise.resolve({

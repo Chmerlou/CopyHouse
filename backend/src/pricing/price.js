@@ -10,7 +10,7 @@ function rateFor(colorMode, point) {
   return null;
 }
 
-function calculatePrice({ pageCount, copies, unitPrice, commissionBps }) {
+function calculatePrice({ pageCount, copies, unitPrice, commissionBps, bindingPrice = 0 }) {
   if (!Number.isInteger(pageCount) || pageCount < 1) {
     return { ok: false };
   }
@@ -23,14 +23,20 @@ function calculatePrice({ pageCount, copies, unitPrice, commissionBps }) {
   if (!Number.isInteger(commissionBps) || commissionBps < 0) {
     return { ok: false };
   }
+  if (!Number.isInteger(bindingPrice) || bindingPrice < 0) {
+    return { ok: false };
+  }
 
   const subtotal = pageCount * copies * unitPrice;
-  const commissionAmount = Math.floor((subtotal * commissionBps) / 10000);
-  const total = subtotal;
+  const commissionBase = subtotal + bindingPrice;
+  const commissionAmount = Math.floor((commissionBase * commissionBps) / 10000);
+  const total = commissionBase;
   if (
     !Number.isSafeInteger(subtotal) ||
+    !Number.isSafeInteger(commissionBase) ||
     !Number.isSafeInteger(commissionAmount) ||
     subtotal > POSTGRES_INT_MAX ||
+    commissionBase > POSTGRES_INT_MAX ||
     commissionAmount > POSTGRES_INT_MAX ||
     total > POSTGRES_INT_MAX
   ) {
@@ -41,6 +47,8 @@ function calculatePrice({ pageCount, copies, unitPrice, commissionBps }) {
     ok: true,
     unitPrice,
     subtotal,
+    printSubtotal: subtotal,
+    bindingPrice,
     commissionBps,
     commissionAmount,
     total,

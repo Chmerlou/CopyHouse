@@ -6,13 +6,18 @@ const { isUuid } = require('../common/ids');
 const { parseDate, parseSort } = require('../common/list-query');
 const { pageResult, parseLimit, parsePage } = require('../common/pagination');
 const { toOrderPoint } = require('../orders/orders.service');
+const { visibleToPoint } = require('../realtime/payload');
+const { RealtimeService } = require('../realtime/realtime.service');
 
-const VISIBLE = ['PAID', 'PRINTING', 'READY', 'ISSUED', 'CANCELLED'];
+const LETTER_SENDER = 'CopyHouse <noreply@copyhouse.local>';
+
+const OPEN_STATUSES = ['PAID', 'PRINTING', 'READY', 'ISSUED'];
 
 @Injectable()
 class PointOrdersService {
-  constructor(prisma) {
+  constructor(prisma, realtime) {
     this.prisma = prisma;
+    this.realtime = realtime || { publish() { return Promise.resolve(); } };
   }
 
   async list(user, query) {
@@ -22,10 +27,7 @@ class PointOrdersService {
     const createdFrom = parseDate(query && query.createdFrom, 'createdFrom');
     const createdTo = parseDate(query && query.createdTo, 'createdTo');
     const sortOrder = parseSort(query);
-    const where = {
-      printPoint: { ownerId: user.id },
-      status: status || { in: VISIBLE },
-    };
+    const where = visibleOrdersWhere(user.id, status);
     if (createdFrom || createdTo) {
       where.createdAt = {};
       if (createdFrom) where.createdAt.gte = createdFrom;
@@ -48,24 +50,25 @@ class PointOrdersService {
   }
 
   async getOne(user, orderId) {
-    return toOrderPoint(await this.ownOrder(user, orderId));
+    const order = await this.ownOrder(user, orderId);
+    if (!visibleToPoint(order)) {
+      throw apiError('ORDER_NOT_VISIBLE');
+    }
+    return toOrderPoint(order);
   }
 
   async start(user, orderId) {
     const order = await this.ownOrder(user, orderId);
     if (order.status !== 'PAID') throw apiError('INVALID_STATUS_TRANSITION');
-    const updated = await this.prisma.order.update({
-      where: { id: order.id },
-      data: { status: 'PRINTING' },
-      include: pointInclude,
-    });
+    const updated = await this.changeStatus(order.id, { status: 'PRINTING' }, 'status');
     return toOrderPoint(updated);
   }
 
   async ready(user, orderId) {
     const order = await this.ownOrder(user, orderId);
     if (order.status !== 'PRINTING') throw apiError('INVALID_STATUS_TRANSITION');
-    const updated = await this.assignCode(order.id);
+    const updated = await this.assignCode(order);
+    await this.realtime.publish(updated.id, 'ready');
     return toOrderPoint(updated);
   }
 
@@ -78,11 +81,7 @@ class PointOrdersService {
       throw apiError('VALIDATION_ERROR', { message: 'Код выдачи должен состоять из 6 цифр' });
     }
     if (code !== order.pickupCode) throw apiError('INVALID_PICKUP_CODE');
-    const updated = await this.prisma.order.update({
-      where: { id: order.id },
-      data: { status: 'ISSUED' },
-      include: pointInclude,
-    });
+    const updated = await this.changeStatus(order.id, { status: 'ISSUED' }, 'status');
     return toOrderPoint(updated);
   }
 
@@ -104,13 +103,34 @@ class PointOrdersService {
           data: { status: 'REFUNDED' },
         });
       }
-      return tx.order.update({
+      const row = await tx.order.update({
         where: { id: order.id },
-        data: { status: 'CANCELLED', cancelReason: reason },
+        data: { status: 'CANCELLED', cancelReason: reason, revision: { increment: 1 } },
         include: pointInclude,
       });
+      await tx.orderEvent.create({
+        data: { orderId: row.id, revision: row.revision, kind: 'point_cancel' },
+      });
+      return row;
     });
+    await this.realtime.publish(updated.id, 'point_cancel');
     return toOrderPoint(updated);
+  }
+
+  async changeStatus(orderId, data, kind) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.order.update({
+        where: { id: orderId },
+        data: { ...data, revision: { increment: 1 } },
+        include: pointInclude,
+      });
+      await tx.orderEvent.create({
+        data: { orderId: row.id, revision: row.revision, kind },
+      });
+      return row;
+    });
+    await this.realtime.publish(updated.id, kind);
+    return updated;
   }
 
   async ownPointId(user, printPointId) {
@@ -134,28 +154,69 @@ class PointOrdersService {
     return order;
   }
 
-  async assignCode(orderId) {
+  async assignCode(order) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
+      const pickupCode = String(randomInt(0, 1000000)).padStart(6, '0');
       try {
-        return await this.prisma.order.update({
-          where: { id: orderId },
-          data: { status: 'READY', pickupCode: String(randomInt(0, 1000000)).padStart(6, '0') },
-          include: pointInclude,
+        return await this.prisma.$transaction(async (tx) => {
+          const row = await tx.order.update({
+            where: { id: order.id },
+            data: { status: 'READY', pickupCode, revision: { increment: 1 } },
+            include: pointInclude,
+          });
+          await tx.orderEvent.create({
+            data: { orderId: row.id, revision: row.revision, kind: 'ready' },
+          });
+          await tx.notification.create({
+            data: {
+              orderId: row.id,
+              type: 'READY',
+              recipientEmail: row.user.email,
+              sender: LETTER_SENDER,
+              subject: 'Заказ готов',
+              body: `Заказ готов. Заберите его по коду ${pickupCode} в точке ${row.printPoint.name} по адресу ${row.printPoint.address}.`,
+            },
+          });
+          return row;
         });
       } catch (error) {
         if (!error || error.code !== 'P2002') throw error;
+        const target = error.meta && error.meta.target;
+        const fields = Array.isArray(target) ? target.join(' ') : String(target || '');
+        if (!fields.includes('pickup')) throw error;
       }
     }
     throw apiError('INTERNAL_ERROR');
   }
 }
 
-const pointInclude = { printPoint: true, document: true, payment: true };
+const pointInclude = { printPoint: true, document: true, payment: true, user: true };
+
+function visibleOrdersWhere(ownerId, status) {
+  const owner = { printPoint: { ownerId } };
+  if (!status) {
+    return {
+      ...owner,
+      OR: [
+        { status: { in: OPEN_STATUSES } },
+        { status: 'CANCELLED', payment: { status: 'REFUNDED' } },
+      ],
+    };
+  }
+  if (status === 'CANCELLED') {
+    return { ...owner, status: 'CANCELLED', payment: { status: 'REFUNDED' } };
+  }
+  return { ...owner, status };
+}
 
 function parseVisibleStatus(value) {
   if (value === undefined || value === null || value === '') return '';
-  if (value === 'CREATED') return 'CREATED';
-  if (!VISIBLE.includes(value)) {
+  if (value === 'CREATED') {
+    throw apiError('VALIDATION_ERROR', {
+      details: [{ field: 'status', message: 'Неоплаченный заказ точка не видит' }],
+    });
+  }
+  if (![...OPEN_STATUSES, 'CANCELLED'].includes(value)) {
     throw apiError('VALIDATION_ERROR', {
       details: [{ field: 'status', message: 'Неизвестный статус заказа' }],
     });
@@ -164,5 +225,6 @@ function parseVisibleStatus(value) {
 }
 
 Inject(PrismaService)(PointOrdersService, undefined, 0);
+Inject(RealtimeService)(PointOrdersService, undefined, 1);
 
 module.exports = { PointOrdersService };

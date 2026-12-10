@@ -1,9 +1,13 @@
 openapi: 3.0.3
 info:
   title: CopyHouse API
-  version: 0.1.0
+  version: 2.0.0
   description: |
-    Контракт MVP CopyHouse: агрегатор печати PDF.
+    Контракт CopyHouse v2. Поверх MVP добавлены DOCX и изображения, переплёт,
+    отзывы, уведомление о готовности и ревизия заказа.
+    События WebSocket описаны в `docs/ws-events-v2.md`: этот файл их не дублирует.
+    Уведомление о готовности не имеет отдельного REST-метода. Первый переход в `READY`
+    пишет одно письмо-заглушку и событие `notification.ready`.
 
     Роли: `CLIENT`, `PrintProvider`, `ADMIN`.
     Публичная регистрация создаёт только `CLIENT` или `PrintProvider`.
@@ -14,10 +18,11 @@ info:
     Запрос с действующим токеном берёт город из профиля и query `city` не читает.
     Расчёт по-прежнему берёт город из профиля. Пользователь из Калуги видит только точки Калуги.
     Город профиля можно сменить. Уже созданные заказы от этого не меняются.
-    Один заказ — один PDF, один режим печати и одно число копий.
-    Деньги — целые копейки. Клиент платит цену печати.
-    Комиссия платформы удерживается из этой суммы и на старте равна 0
-    (`commissionBps = 0`), поэтому `total = subtotal`.
+    Один заказ — один файл, один режим печати и одно число копий.
+    Файл — PDF, DOCX или одно изображение JPEG/PNG.
+    Деньги — целые копейки. Клиент платит печать и, если выбран, один переплёт на заказ.
+    Комиссия удерживается из этой суммы и на старте равна 0
+    (`commissionBps = 0`), поэтому `total = subtotal + bindingPrice`.
 
     Один аккаунт `PrintProvider` — корпоративный владелец и может иметь несколько точек.
     Точка в API называется `PrintPoint`.
@@ -64,9 +69,12 @@ info:
     все ранее выданные токены, в том числе на других устройствах.
     Удалить токен только в браузере недостаточно: остальные копии действуют до срока или до этого вызова.
 
-    Коды HTTP: 200 чтение, 201 создание, 400 данные и разбор PDF, 401 нет аутентификации,
+    Коды HTTP: 200 чтение, 201 создание, 400 данные и разбор файла, 401 нет аутентификации,
     403 роль не та, 404 нет ресурса или он чужой, 409 конфликт состояния, 413 размер файла,
-    415 не PDF, 500 `INTERNAL_ERROR` без stack trace и без текста Prisma.
+    415 неподдерживаемый тип, 503 конвертация не удалась,
+    500 `INTERNAL_ERROR` без stack trace и без текста Prisma.
+    С фриза v2 у `UNSUPPORTED_FILE_TYPE` один новый текст:
+    «Поддерживается только PDF, DOCX, JPEG и PNG». Код и HTTP прежние.
 
     Ошибка — это JSON с полями `statusCode`, `code` и `message`.
     Фронтенд ветвится по `code`. Текст `message` можно менять.
@@ -247,13 +255,31 @@ paths:
     post:
       tags: [Documents]
       operationId: uploadDocument
-      summary: Загрузить PDF и посчитать страницы
+      summary: Загрузить PDF, DOCX или изображение и посчитать страницы
       description: |
-        Только роль `CLIENT`. Обработка синхронная: в ответе уже есть `pageCount`.
-        Файл, который не удалось проверить, не сохраняется.
-        Лимит — 50 МиБ (`52428800` байт). Не-PDF отвечает `415`.
-        Повреждённый или пустой PDF отвечает `400` и не сохраняется.
-        В базе остаётся ключ хранилища, клиенту он не возвращается.
+        Только роль `CLIENT`. В основном пути обработка синхронная и не длиннее 20 секунд.
+        Успех отдаёт `pageCount` и `pageCountStatus = EXACT`.
+        Файл, который не удалось проверить, не сохраняется: ни строки документа, ни байтов.
+        PDF и DOCX — до 50 МиБ (`52428800` байт). Изображение — до 15 МиБ (`15728640` байт).
+        В базе два ключа: исходник и PDF для печати. Оба клиенту не возвращаются.
+        Для PDF это одни и те же байты. Для DOCX точка печатает результат конвертации.
+        Для JPEG и PNG сервер собирает одну страницу A4. Прямоугольник вписывания — страница без полей, 96 DPI.
+        Изображение целиком, пропорции сохраняются. Мельче этого прямоугольника оно не увеличивается.
+        Порядок опознания один, первый пункт заканчивает выбор. Тип MIME сравнивается до точки с запятой.
+        1. Имя `.docx` или MIME DOCX: успех только при сигнатуре ZIP с `word/` и MIME, которого нет или который равен
+        `application/vnd.openxmlformats-officedocument.wordprocessingml.document`. Иначе `400 INVALID_DOCUMENT`.
+        PNG под именем `.docx` и MIME картинки при сигнатуре DOCX входят сюда.
+        2. Имя `.jpg`, `.jpeg` или `.png`: успех, если сигнатура совпала (JPEG `FF D8 FF`, PNG `89 50 4E 47`)
+        и MIME отсутствует либо равен `image/jpeg` или `image/png`. Иначе `400 INVALID_IMAGE`.
+        Имя `.jpg` с байтами `%PDF` — тоже `INVALID_IMAGE`.
+        3. Сигнатура `%PDF`, имя `.pdf` или MIME `application/pdf`: читаемый PDF. Иначе `400 INVALID_PDF`.
+        Ноль страниц — `400 EMPTY_PDF`. Имя `.pdf` с байтами JPEG — `INVALID_PDF`, не картинка.
+        4. Сигнатура JPEG или PNG без согласованного расширения — `400 INVALID_IMAGE`.
+        5. Сигнатура DOCX без имени `.docx` и без MIME DOCX — `400 INVALID_DOCUMENT`.
+        6. Остальное, включая WebP, HEIC и GIF — `415 UNSUPPORTED_FILE_TYPE`.
+        Ответ `201` всегда содержит `pageCount` больше 0.
+        Запасной путь DOCX выключен, пока письменное решение не назовёт формулу оценки.
+        Это решение не может разрешить `pageCount = 0`. Коды пути уже есть в каталоге.
       requestBody:
         required: true
         content:
@@ -265,7 +291,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: PDF-файл
+                  description: PDF, DOCX, JPEG или PNG
       responses:
         "201":
           description: Документ сохранён и посчитан
@@ -274,7 +300,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Document"
         "400":
-          description: Повреждённый или пустой PDF
+          description: Файл не разобран
           content:
             application/json:
               schema:
@@ -284,8 +310,16 @@ paths:
                   $ref: "#/components/examples/InvalidPdf"
                 emptyPdf:
                   $ref: "#/components/examples/EmptyPdf"
+                invalidDocument:
+                  $ref: "#/components/examples/InvalidDocument"
+                documentProtected:
+                  $ref: "#/components/examples/DocumentProtected"
+                emptyDocument:
+                  $ref: "#/components/examples/EmptyDocument"
+                invalidImage:
+                  $ref: "#/components/examples/InvalidImage"
         "415":
-          description: Файл не PDF
+          description: Тип файла не из списка PDF, DOCX, JPEG, PNG
           content:
             application/json:
               schema:
@@ -306,6 +340,21 @@ paths:
               examples:
                 fileTooLarge:
                   $ref: "#/components/examples/FileTooLarge"
+                imageTooLarge:
+                  $ref: "#/components/examples/ImageTooLarge"
+                docxTooLarge:
+                  $ref: "#/components/examples/DocxTooLarge"
+        "503":
+          description: Конвертация не уложилась в 20 секунд или конвертер завершился ошибкой. Документ не создан.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                conversionTimeout:
+                  $ref: "#/components/examples/ConversionTimeout"
+                conversionFailed:
+                  $ref: "#/components/examples/ConversionFailed"
 
   /documents/{documentId}:
     get:
@@ -330,27 +379,39 @@ paths:
     get:
       tags: [Documents]
       operationId: downloadDocument
-      summary: Скачать исходный PDF
+      summary: Скачать файл документа
       description: |
-        Доступ к файлу:
+        Одна ручка. Роль выбирает байты. Ключи хранения в JSON нет.
 
         | Кто | Правило |
         | --- | --- |
-        | Владелец документа | Свой файл |
-        | Другой клиент | Нет, `DOCUMENT_NOT_OWNER` |
-        | PrintProvider | Только если документ входит в заказ его точки со статусом `PAID`, `PRINTING`, `READY`, `ISSUED` или `CANCELLED` после оплаты |
-        | Владелец другой точки | Нет, `DOCUMENT_NOT_AVAILABLE` |
-        | ADMIN | В MVP файл не скачивает |
+        | CLIENT, владелец | Исходный файл и исходное имя |
+        | Другой клиент | `DOCUMENT_NOT_OWNER` |
+        | PrintProvider своей точки | PDF для печати, `application/pdf`, тело начинается с `%PDF`, только для заказа `PAID`, `PRINTING`, `READY`, `ISSUED` или `CANCELLED` с платежом `REFUNDED` |
+        | PrintProvider до оплаты или чужой точки | `DOCUMENT_NOT_AVAILABLE` |
+        | ADMIN | `DOCUMENT_NOT_AVAILABLE` |
 
-        Сервер проверяет цепочку заказ → точка → текущий владелец точки.
-        Роли `PrintProvider` самой по себе недостаточно.
+        В основном пути PDF для печати уже записан к моменту `201`.
+        Коды `PRINT_FILE_NOT_READY` и `PRINT_FILE_FAILED` отвечают только после письменного включения запасного пути DOCX.
       parameters:
         - $ref: "#/components/parameters/DocumentId"
       responses:
         "200":
-          description: PDF-файл
+          description: Исходник для владельца или PDF для печати для точки
           content:
             application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
               schema:
                 type: string
                 format: binary
@@ -358,11 +419,22 @@ paths:
             Content-Disposition:
               schema:
                 type: string
-              description: attachment с исходным именем файла
+              description: attachment. У точки расширение заменяется на .pdf
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/DocumentAccessError"
+        "409":
+          description: Только запасной путь DOCX, пока PDF для печати не готов или очередь сорвалась
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                printFileNotReady:
+                  $ref: "#/components/examples/PrintFileNotReady"
+                printFileFailed:
+                  $ref: "#/components/examples/PrintFileFailed"
 
   /print-points:
     get:
@@ -381,6 +453,8 @@ paths:
         Сравнение города без учёта регистра и пробелов по краям.
         `q` ищет по названию и адресу уже внутри этого города.
         Если точек нет, `items` пустой.
+        У каждой точки есть `ratingCount`. Пока отзывов нет, `ratingAvgHundredths` отсутствует, это не ноль.
+        Рейтинг не заменяет фильтр города.
       parameters:
         - $ref: "#/components/parameters/CatalogCity"
         - $ref: "#/components/parameters/Page"
@@ -553,12 +627,17 @@ paths:
       description: |
         Только `CLIENT`. Документ должен принадлежать текущему пользователю.
         В расчёт входят только доступные точки города из профиля. Точки других городов не попадают в offers.
-        Для каждой такой точки:
+        Для каждой такой точки печать считается так:
 
-        `total = pageCount × copies × pricePerPage`
+        `printSubtotal = pageCount × copies × pricePerPage`
 
         `pricePerPage` берётся из ставки выбранного режима.
         Точка без положительной ставки этого режима в список не входит.
+        Необязательное поле `bindingType`: нет поля или `null` — без переплёта.
+        `GLUE` добавляет 15000 копеек один раз на заказ, `SPIRAL` — 20000.
+        Пустая строка и любое иное значение — `400` по полю `bindingType`.
+        Выключенный тип — `409 BINDING_UNAVAILABLE`, расчёт не создаётся.
+        `total = printSubtotal + bindingPrice`. Две копии переплёт не удваивают.
         Расчёт сохраняется на 15 минут и получает `id` и `expiresAt`.
       requestBody:
         required: true
@@ -570,6 +649,7 @@ paths:
               documentId: 6d1f0c3e-8b2a-4f1e-9c0d-112233445566
               colorMode: BW
               copies: 2
+              bindingType: GLUE
       responses:
         "201":
           description: Расчёт сохранён. Массив offers может быть пустым.
@@ -585,6 +665,8 @@ paths:
                 pageCount: 10
                 colorMode: BW
                 copies: 2
+                bindingType: GLUE
+                bindingPrice: 15000
                 offers:
                   - printPointId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     name: Копирка на Кирова
@@ -592,9 +674,19 @@ paths:
                     address: Калуга, ул. Кирова, 20
                     workingHours: ежедневно 09:00–21:00
                     pricePerPage: 500
-                    total: 10000
+                    printSubtotal: 10000
+                    total: 25000
         "400":
           $ref: "#/components/responses/ValidationError"
+        "409":
+          description: Тип переплёта выключен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                bindingUnavailable:
+                  $ref: "#/components/examples/BindingUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -642,9 +734,15 @@ paths:
         двум параллельным запросам создать два заказа. Пока первый запрос не закончен,
         повтор получает `IDEMPOTENCY_IN_PROGRESS`. Тот же ключ и то же тело после успеха
         возвращают сохранённый заказ. Тот же ключ и другое тело — `IDEMPOTENCY_KEY_MISMATCH`.
-        Сервер заново считает цену. Если она не совпала с предложением расчёта — `PRICE_CHANGED`.
-        Просроченный расчёт — `QUOTE_EXPIRED`.
-        Если после расчёта пользователь сменил город, заказ не создаётся: `CITY_CHANGED`.
+        Отказы проверяются в порядке `QUOTE_EXPIRED`, `BINDING_UNAVAILABLE`, `PRICE_CHANGED`, `CITY_CHANGED`.
+        Первый сработавший код завершает запрос.
+        `PRICE_CHANGED` — разошлась цена печати или цена переплёта. Смена `commissionBps` этим кодом не является:
+        ставка комиссии снимается с точки в момент этого запроса и пишется в заказ.
+        `CITY_CHANGED` — город профиля или город точки разошёлся с городом расчёта.
+        Message этого кода: «Город изменился, запросите стоимость ещё раз».
+        При любом отказе создания запись ключа удаляется. Тот же ключ можно использовать для нового `POST /orders`.
+        К `POST /quotes` ключ не относится.
+        Тело заказа не содержит переплёт: он уже зафиксирован в расчёте.
         Точка должна быть `APPROVED` и активной.
         В заказ пишется снимок цены. Статус — `CREATED`. Платёж ещё не создаётся.
       parameters:
@@ -818,6 +916,96 @@ paths:
                 orderNotCancellable:
                   $ref: "#/components/examples/OrderNotCancellable"
 
+  /orders/{orderId}/reviews:
+    post:
+      tags: [Orders]
+      operationId: createReview
+      summary: Оставить один отзыв по выданному заказу
+      description: |
+        Только `CLIENT`, владелец заказа. Статус заказа должен быть `ISSUED`.
+        Один отзыв на заказ. Деактивация точки после выдачи отзыв не запрещает.
+        Ревизию заказа отзыв не увеличивает.
+        Текст после trim не длиннее 1000 символов. Управляющие символы, кроме перевода строки,
+        и символы `<` и `>` удаляются. Пустой после фильтра текст сохраняется как отзыв без текста.
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+      responses:
+        "201":
+          description: Отзыв сохранён, рейтинг точки пересчитан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OrderNotOwner"
+        "409":
+          description: Рано или отзыв уже есть
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                reviewTooEarly:
+                  $ref: "#/components/examples/ReviewTooEarly"
+                reviewAlreadyExists:
+                  $ref: "#/components/examples/ReviewAlreadyExists"
+
+  /print-points/{printPointId}/reviews:
+    get:
+      tags: [PrintPoints]
+      operationId: listPrintPointReviews
+      summary: Отзывы точки
+      description: |
+        Постраничный список, как каталог. Новые сверху: `createdAt` по убыванию, при равенстве `id` по убыванию.
+        В элементе нет почты и имени автора.
+        Гость без `city` получает `400` по полю `city`.
+        Гость и клиент видят отзывы только активной одобренной точки своего города.
+        Чужой город и неактивная точка для них — `404 PRINT_POINT_NOT_FOUND`.
+        У вошедшего клиента query `city` игнорируется.
+        Владелец видит отзывы своей точки при любом городе профиля и любом статусе точки.
+        Чужой `PrintProvider` читает список как клиент, по городу своего профиля.
+        `ADMIN` получает `403`.
+        Пустой список при доступе к точке — `200` и `items: []`.
+      parameters:
+        - $ref: "#/components/parameters/PrintPointId"
+        - $ref: "#/components/parameters/CatalogCity"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Страница отзывов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Точки нет в городе зрителя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                printPointNotFound:
+                  $ref: "#/components/examples/PrintPointNotFound"
+
   /point/orders:
     get:
       tags: [Point]
@@ -825,8 +1013,12 @@ paths:
       summary: Входящие заказы всех точек владельца
       description: |
         Только `PrintProvider`. Без фильтра видны заказы его точек в статусах
-        `PAID`, `PRINTING`, `READY`, `ISSUED` и `CANCELLED`.
-        `CREATED` не возвращается. Отмена и выключение точки не прячут уже оплаченный заказ.
+        `PAID`, `PRINTING`, `READY`, `ISSUED` и `CANCELLED` с платежом `REFUNDED`.
+        Отмена клиента до оплаты в список не входит.
+        `CREATED` не возвращается. `status=CREATED` отвечает `400 VALIDATION_ERROR`.
+        `message` остаётся «Проверьте заполненные поля». `details` — массив из одного объекта
+        `{ field: status, message: «Неоплаченный заказ точка не видит» }`.
+        Отмена и выключение точки не прячут уже оплаченный заказ.
         Код выдачи не возвращается.
         `printPointId` сужает список до одной своей точки.
       parameters:
@@ -873,6 +1065,12 @@ paths:
       description: |
         Сервер проверяет по порядку: заказ существует, заказ относится к точке,
         эта точка принадлежит текущему `PrintProvider`. Роли владельца недостаточно.
+        Свой заказ вне видимого набора отвечает `404 ORDER_NOT_VISIBLE`,
+        message «Неоплаченный заказ точка не видит».
+        В этот набор не входят `CREATED` и `CANCELLED` с пустым платежом.
+        Видны `PAID`, `PRINTING`, `READY`, `ISSUED` и `CANCELLED` с платежом `REFUNDED`.
+        Пара `CANCELLED` и `SUCCEEDED` этим методом не отдаётся.
+        Чужой заказ отвечает `404 ORDER_NOT_IN_POINT`.
       parameters:
         - $ref: "#/components/parameters/OrderId"
       responses:
@@ -929,6 +1127,12 @@ paths:
         Переход `PRINTING` → `READY`.
         При первом таком переходе сервер создаёт код выдачи из 6 цифр
         и показывает его клиенту. Точке код в ответе не отдаётся.
+        Тот же переход увеличивает `revision` на 1, пишет событие `order.status.changed`
+        и одно событие `notification.ready` клиенту. Баннер открывает только второе.
+        Заглушка хранит одно письмо на пару заказ + тип `READY`:
+        отправитель `CopyHouse <noreply@copyhouse.local>`, тема «Заказ готов»,
+        тело «Заказ готов. Заберите его по коду {код} в точке {имя} по адресу {адрес}.».
+        SMTP не вызывается. Повтор того же перехода второе письмо не создаёт.
       parameters:
         - $ref: "#/components/parameters/OrderId"
       responses:
@@ -1347,7 +1551,7 @@ components:
         statusCode: 415
         code: UNSUPPORTED_FILE_TYPE
         error: Unsupported Media Type
-        message: Поддерживается только PDF
+        message: Поддерживается только PDF, DOCX, JPEG и PNG
     InvalidPdf:
       summary: INVALID_PDF
       value:
@@ -1439,6 +1643,13 @@ components:
         code: ORDER_NOT_IN_POINT
         error: Not Found
         message: Заказ принадлежит точке другого владельца
+    OrderNotVisible:
+      summary: ORDER_NOT_VISIBLE
+      value:
+        statusCode: 404
+        code: ORDER_NOT_VISIBLE
+        error: Not Found
+        message: Неоплаченный заказ точка не видит
     EmailAlreadyUsed:
       summary: EMAIL_ALREADY_USED
       value:
@@ -1522,7 +1733,7 @@ components:
         statusCode: 409
         code: CITY_CHANGED
         error: Conflict
-        message: Город в профиле изменился, запросите стоимость ещё раз
+        message: Город изменился, запросите стоимость ещё раз
     QuoteExpired:
       summary: QUOTE_EXPIRED
       value:
@@ -1593,6 +1804,97 @@ components:
         code: FILE_TOO_LARGE
         error: Payload Too Large
         message: Максимальный размер файла — 50 МБ
+    ImageTooLarge:
+      summary: IMAGE_TOO_LARGE
+      value:
+        statusCode: 413
+        code: IMAGE_TOO_LARGE
+        error: Payload Too Large
+        message: Максимальный размер изображения — 15 МБ
+    DocxTooLarge:
+      summary: DOCX_TOO_LARGE
+      value:
+        statusCode: 413
+        code: DOCX_TOO_LARGE
+        error: Payload Too Large
+        message: Максимальный размер документа DOCX — 25 МБ
+    InvalidDocument:
+      summary: INVALID_DOCUMENT
+      value:
+        statusCode: 400
+        code: INVALID_DOCUMENT
+        error: Bad Request
+        message: Файл повреждён или не является документом DOCX
+    DocumentProtected:
+      summary: DOCUMENT_PROTECTED
+      value:
+        statusCode: 400
+        code: DOCUMENT_PROTECTED
+        error: Bad Request
+        message: Снимите пароль с документа и загрузите его снова
+    EmptyDocument:
+      summary: EMPTY_DOCUMENT
+      value:
+        statusCode: 400
+        code: EMPTY_DOCUMENT
+        error: Bad Request
+        message: В документе нет страниц
+    InvalidImage:
+      summary: INVALID_IMAGE
+      value:
+        statusCode: 400
+        code: INVALID_IMAGE
+        error: Bad Request
+        message: Файл повреждён или не является изображением JPEG или PNG
+    ConversionTimeout:
+      summary: CONVERSION_TIMEOUT
+      value:
+        statusCode: 503
+        code: CONVERSION_TIMEOUT
+        error: Service Unavailable
+        message: Не удалось обработать файл за 20 секунд. Попробуйте ещё раз
+    ConversionFailed:
+      summary: CONVERSION_FAILED
+      value:
+        statusCode: 503
+        code: CONVERSION_FAILED
+        error: Service Unavailable
+        message: Не удалось преобразовать документ. Попробуйте ещё раз
+    BindingUnavailable:
+      summary: BINDING_UNAVAILABLE
+      value:
+        statusCode: 409
+        code: BINDING_UNAVAILABLE
+        error: Conflict
+        message: Этот переплёт больше не доступен
+    ReviewTooEarly:
+      summary: REVIEW_TOO_EARLY
+      value:
+        statusCode: 409
+        code: REVIEW_TOO_EARLY
+        error: Conflict
+        message: Отзыв можно оставить только после выдачи заказа
+    ReviewAlreadyExists:
+      summary: REVIEW_ALREADY_EXISTS
+      value:
+        statusCode: 409
+        code: REVIEW_ALREADY_EXISTS
+        error: Conflict
+        message: Отзыв по этому заказу уже оставлен
+    PrintFileNotReady:
+      summary: PRINT_FILE_NOT_READY
+      value:
+        statusCode: 409
+        code: PRINT_FILE_NOT_READY
+        error: Conflict
+        message: Файл для печати ещё готовится
+    PrintFileFailed:
+      summary: PRINT_FILE_FAILED
+      value:
+        statusCode: 409
+        code: PRINT_FILE_FAILED
+        error: Conflict
+        message: Не удалось подготовить файл для печати
 
   responses:
     ValidationError:
@@ -1678,7 +1980,10 @@ components:
             printPointNotOwner:
               $ref: "#/components/examples/PrintPointNotOwner"
     OrderNotInPoint:
-      description: Заказ не найден или принадлежит точке другого владельца.
+      description: |
+        Чужой заказ — `ORDER_NOT_IN_POINT`.
+        Свой заказ в `CREATED` на карточке точки — `ORDER_NOT_VISIBLE`.
+        Несуществующий id — `NOT_FOUND`.
       content:
         application/json:
           schema:
@@ -1688,6 +1993,8 @@ components:
               $ref: "#/components/examples/NotFound"
             orderNotInPoint:
               $ref: "#/components/examples/OrderNotInPoint"
+            orderNotVisible:
+              $ref: "#/components/examples/OrderNotVisible"
 
   schemas:
     Uuid:
@@ -1782,7 +2089,7 @@ components:
         | VALIDATION_ERROR | 400 | Проверьте заполненные поля |
         | INVALID_EMAIL | 400 | Укажите корректный адрес электронной почты |
         | WEAK_PASSWORD | 400 | Пароль должен содержать от 8 до 72 символов, минимум одну латинскую букву и одну цифру |
-        | UNSUPPORTED_FILE_TYPE | 415 | Поддерживается только PDF |
+        | UNSUPPORTED_FILE_TYPE | 415 | Поддерживается только PDF, DOCX, JPEG и PNG |
         | INVALID_PDF | 400 | Файл повреждён или не является корректным PDF |
         | EMPTY_PDF | 400 | В документе нет страниц |
         | INVALID_PICKUP_CODE | 400 | Неверный код выдачи |
@@ -1807,7 +2114,7 @@ components:
         | IDEMPOTENCY_KEY_MISMATCH | 409 | Этот ключ уже использован для другого заказа |
         | IDEMPOTENCY_IN_PROGRESS | 409 | Запрос с этим ключом ещё выполняется |
         | QUOTE_EXPIRED | 409 | Расчёт устарел, запросите стоимость ещё раз |
-        | CITY_CHANGED | 409 | Город в профиле изменился, запросите стоимость ещё раз |
+        | CITY_CHANGED | 409 | Город изменился, запросите стоимость ещё раз |
         | PRICE_CHANGED | 409 | Тариф изменился, запросите стоимость ещё раз |
         | QUOTE_POINT_MISMATCH | 409 | Выбранной точки нет в этом расчёте |
         | ORDER_NOT_CANCELLABLE | 409 | Заказ нельзя отменить |
@@ -1816,6 +2123,20 @@ components:
         | INVALID_STATUS_TRANSITION | 409 | Недопустимый переход статуса |
         | ORDER_ALREADY_ISSUED | 409 | Заказ уже выдан |
         | FILE_TOO_LARGE | 413 | Максимальный размер файла — 50 МБ |
+        | IMAGE_TOO_LARGE | 413 | Максимальный размер изображения — 15 МБ |
+        | DOCX_TOO_LARGE | 413 | Максимальный размер документа DOCX — 25 МБ |
+        | INVALID_DOCUMENT | 400 | Файл повреждён или не является документом DOCX |
+        | DOCUMENT_PROTECTED | 400 | Снимите пароль с документа и загрузите его снова |
+        | EMPTY_DOCUMENT | 400 | В документе нет страниц |
+        | INVALID_IMAGE | 400 | Файл повреждён или не является изображением JPEG или PNG |
+        | CONVERSION_TIMEOUT | 503 | Не удалось обработать файл за 20 секунд. Попробуйте ещё раз |
+        | CONVERSION_FAILED | 503 | Не удалось преобразовать документ. Попробуйте ещё раз |
+        | BINDING_UNAVAILABLE | 409 | Этот переплёт больше не доступен |
+        | REVIEW_TOO_EARLY | 409 | Отзыв можно оставить только после выдачи заказа |
+        | REVIEW_ALREADY_EXISTS | 409 | Отзыв по этому заказу уже оставлен |
+        | PRINT_FILE_NOT_READY | 409 | Файл для печати ещё готовится |
+        | PRINT_FILE_FAILED | 409 | Не удалось подготовить файл для печати |
+        | ORDER_NOT_VISIBLE | 404 | Неоплаченный заказ точка не видит |
         | INTERNAL_ERROR | 500 | Не удалось выполнить операцию |
 
         Для `VALIDATION_ERROR` общий текст лежит в `message`, ошибки полей — в `details`.
@@ -1860,6 +2181,20 @@ components:
         - INVALID_STATUS_TRANSITION
         - ORDER_ALREADY_ISSUED
         - FILE_TOO_LARGE
+        - IMAGE_TOO_LARGE
+        - DOCX_TOO_LARGE
+        - INVALID_DOCUMENT
+        - DOCUMENT_PROTECTED
+        - EMPTY_DOCUMENT
+        - INVALID_IMAGE
+        - CONVERSION_TIMEOUT
+        - CONVERSION_FAILED
+        - BINDING_UNAVAILABLE
+        - REVIEW_TOO_EARLY
+        - REVIEW_ALREADY_EXISTS
+        - PRINT_FILE_NOT_READY
+        - PRINT_FILE_FAILED
+        - ORDER_NOT_VISIBLE
         - INTERNAL_ERROR
     Error:
       type: object
@@ -1993,14 +2328,30 @@ components:
           example: 604800
         user:
           $ref: "#/components/schemas/User"
+    SourceFormat:
+      type: string
+      enum: [PDF, DOCX, JPEG, PNG]
+    PageCountStatus:
+      type: string
+      enum: [EXACT, PRELIMINARY, FAILED]
+      description: |
+        В основном пути только EXACT.
+        PRELIMINARY и FAILED появляются после письменного включения запасного пути DOCX.
+    BindingType:
+      type: string
+      nullable: true
+      enum: [GLUE, SPIRAL]
+      description: null означает отсутствие переплёта. Пустая строка в запросе не допускается.
     Document:
       type: object
-      required: [id, originalName, sizeBytes, pageCount, createdAt]
+      required: [id, originalName, sourceFormat, sizeBytes, pageCount, pageCountStatus, createdAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         originalName:
           type: string
+        sourceFormat:
+          $ref: "#/components/schemas/SourceFormat"
         sizeBytes:
           type: integer
           format: int64
@@ -2009,6 +2360,9 @@ components:
         pageCount:
           type: integer
           minimum: 1
+          description: В ответе 201 всегда больше 0. Ноль не отдаётся ни в основном пути, ни как оценка запасного пути.
+        pageCountStatus:
+          $ref: "#/components/schemas/PageCountStatus"
         createdAt:
           type: string
           format: date-time
@@ -2023,7 +2377,7 @@ components:
         «Калуга» и «калуга» — один город. «Калуга» и «Москва» — разные.
     PrintPointPublic:
       type: object
-      required: [id, name, city, address, workingHours, pricePerPageBw, pricePerPageColor]
+      required: [id, name, city, address, workingHours, pricePerPageBw, pricePerPageColor, ratingCount]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -2039,6 +2393,18 @@ components:
           $ref: "#/components/schemas/Money"
         pricePerPageColor:
           $ref: "#/components/schemas/Money"
+        ratingCount:
+          type: integer
+          minimum: 0
+          description: Число отзывов. Ноль — отзывов нет.
+        ratingAvgHundredths:
+          type: integer
+          minimum: 100
+          maximum: 500
+          description: |
+            Средняя оценка в сотых долях. 400 на экране — 4,00. 433 — 4,33.
+            Формула floor((ratingSum × 100 + ratingCount / 2) / ratingCount).
+            Поле отсутствует, когда ratingCount = 0. Ноль сюда не пишется.
     PrintPointWrite:
       type: object
       required: [name, city, address, workingHours, pricePerPageBw, pricePerPageColor]
@@ -2122,9 +2488,12 @@ components:
           type: integer
           minimum: 1
           maximum: 100
+        bindingType:
+          $ref: "#/components/schemas/BindingType"
+          description: Нет поля или null — без переплёта
     QuoteOffer:
       type: object
-      required: [printPointId, name, city, address, workingHours, pricePerPage, total]
+      required: [printPointId, name, city, address, workingHours, pricePerPage, printSubtotal, total]
       properties:
         printPointId:
           $ref: "#/components/schemas/Uuid"
@@ -2138,11 +2507,15 @@ components:
           type: string
         pricePerPage:
           $ref: "#/components/schemas/Money"
+        printSubtotal:
+          $ref: "#/components/schemas/Money"
+          description: pageCount × copies × pricePerPage, без переплёта
         total:
           $ref: "#/components/schemas/Money"
+          description: printSubtotal + bindingPrice этого расчёта
     Quote:
       type: object
-      required: [id, expiresAt, city, documentId, pageCount, colorMode, copies, offers]
+      required: [id, expiresAt, city, documentId, pageCount, colorMode, copies, bindingType, bindingPrice, offers]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -2162,6 +2535,11 @@ components:
           $ref: "#/components/schemas/ColorMode"
         copies:
           type: integer
+        bindingType:
+          $ref: "#/components/schemas/BindingType"
+        bindingPrice:
+          $ref: "#/components/schemas/Money"
+          description: 0, 15000 или 20000. Одна услуга на заказ, не на экземпляр.
         offers:
           type: array
           items:
@@ -2201,6 +2579,9 @@ components:
         - commissionAmount
         - total
         - currency
+        - bindingType
+        - bindingPrice
+        - revision
         - payment
         - pickupCode
       properties:
@@ -2208,6 +2589,12 @@ components:
           $ref: "#/components/schemas/Uuid"
         status:
           $ref: "#/components/schemas/OrderStatus"
+        revision:
+          type: integer
+          minimum: 1
+          description: |
+            1 при создании. Плюс 1, когда меняется статус заказа или платежа.
+            Отмена точкой с возвратом — одна ревизия. Отзыв и повтор успешной оплаты не увеличивают.
         createdAt:
           type: string
           format: date-time
@@ -2236,13 +2623,15 @@ components:
               type: string
             pageCount:
               type: integer
+              minimum: 1
         colorMode:
           $ref: "#/components/schemas/ColorMode"
         copies:
           type: integer
         pageCount:
           type: integer
-          description: Снимок числа страниц на момент создания заказа
+          minimum: 1
+          description: Снимок числа страниц на момент создания заказа. Больше 0.
         unitPrice:
           $ref: "#/components/schemas/Money"
           description: Снимок цены одной страницы в выбранном режиме
@@ -2255,10 +2644,15 @@ components:
           description: Снимок ставки комиссии. 1000 = 10%. В MVP 0.
         commissionAmount:
           $ref: "#/components/schemas/Money"
-          description: Комиссия в копейках, удержанная из subtotal
+          description: floor((subtotal + bindingPrice) × commissionBps / 10000). К чеку клиента не прибавляется.
         total:
           $ref: "#/components/schemas/Money"
-          description: Сумма к оплате. При нулевой комиссии равна subtotal.
+          description: Сумма к оплате, subtotal + bindingPrice.
+        bindingType:
+          $ref: "#/components/schemas/BindingType"
+        bindingPrice:
+          $ref: "#/components/schemas/Money"
+          description: Снимок цены переплёта. 0, если переплёта нет.
         currency:
           type: string
           enum: [RUB]
@@ -2288,11 +2682,17 @@ components:
         - commissionAmount
         - total
         - currency
+        - bindingType
+        - bindingPrice
+        - revision
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         status:
           $ref: "#/components/schemas/OrderStatus"
+        revision:
+          type: integer
+          minimum: 1
         createdAt:
           type: string
           format: date-time
@@ -2318,12 +2718,14 @@ components:
               type: string
             pageCount:
               type: integer
+              minimum: 1
         colorMode:
           $ref: "#/components/schemas/ColorMode"
         copies:
           type: integer
         pageCount:
           type: integer
+          minimum: 1
         unitPrice:
           $ref: "#/components/schemas/Money"
         subtotal:
@@ -2338,6 +2740,67 @@ components:
         currency:
           type: string
           enum: [RUB]
+        bindingType:
+          $ref: "#/components/schemas/BindingType"
+        bindingPrice:
+          $ref: "#/components/schemas/Money"
+    ReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        text:
+          type: string
+          maxLength: 1000
+          description: Необязателен. Длиннее 1000 символов после trim — ошибка поля text.
+    Review:
+      type: object
+      required: [id, orderId, printPointId, rating, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        orderId:
+          $ref: "#/components/schemas/Uuid"
+        printPointId:
+          $ref: "#/components/schemas/Uuid"
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        text:
+          type: string
+          nullable: true
+          maxLength: 1000
+        createdAt:
+          type: string
+          format: date-time
+    ReviewPublic:
+      type: object
+      required: [rating, createdAt]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        text:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    ReviewList:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewPublic"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
     PayRequest:
       type: object
       required: [outcome]

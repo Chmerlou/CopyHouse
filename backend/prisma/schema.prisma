@@ -49,6 +49,24 @@ enum IdempotencyStatus {
   COMPLETED
 }
 
+enum SourceFormat {
+  PDF
+  DOCX
+  JPEG
+  PNG
+}
+
+enum PageCountStatus {
+  EXACT
+  PRELIMINARY
+  FAILED
+}
+
+enum BindingCode {
+  GLUE
+  SPIRAL
+}
+
 model User {
   id             String            @id @default(uuid()) @db.Uuid
   email          String            @unique
@@ -62,6 +80,7 @@ model User {
   printPoints    PrintPoint[]
   quotes         Quote[]
   idempotencyKeys IdempotencyRecord[]
+  reviews        Review[]
 
   @@map("users")
 }
@@ -70,11 +89,14 @@ model Document {
   id           String      @id @default(uuid()) @db.Uuid
   userId       String      @map("user_id") @db.Uuid
   user         User        @relation(fields: [userId], references: [id])
-  originalName String      @map("original_name")
-  storageKey   String      @map("storage_key")
-  mimeType     String      @map("mime_type")
-  sizeBytes    Int         @map("size_bytes")
-  pageCount    Int         @map("page_count")
+  originalName     String          @map("original_name")
+  sourceStorageKey String          @map("source_storage_key")
+  printStorageKey  String          @map("print_storage_key")
+  mimeType         String          @map("mime_type")
+  sourceFormat     SourceFormat    @map("source_format")
+  sizeBytes        Int             @map("size_bytes")
+  pageCount        Int             @map("page_count")
+  pageCountStatus  PageCountStatus @default(EXACT) @map("page_count_status")
   createdAt    DateTime    @default(now()) @map("created_at")
   orders       Order[]
   quotes       Quote[]
@@ -97,9 +119,12 @@ model PrintPoint {
   status            PrintPointStatus @default(PENDING)
   isActive          Boolean          @default(false) @map("is_active")
   rejectionReason   String?          @map("rejection_reason")
+  ratingSum         Int              @default(0) @map("rating_sum")
+  ratingCount       Int              @default(0) @map("rating_count")
   createdAt         DateTime         @default(now()) @map("created_at")
   orders            Order[]
   offers            QuoteOffer[]
+  reviews           Review[]
 
   @@index([ownerId])
   @@index([city, status, isActive])
@@ -114,9 +139,11 @@ model Quote {
   document   Document    @relation(fields: [documentId], references: [id])
   city       String
   pageCount  Int         @map("page_count")
-  colorMode  ColorMode   @map("color_mode")
-  copies     Int
-  expiresAt  DateTime    @map("expires_at")
+  colorMode    ColorMode    @map("color_mode")
+  copies       Int
+  bindingType  BindingCode? @map("binding_type")
+  bindingPrice Int          @default(0) @map("binding_price")
+  expiresAt    DateTime     @map("expires_at")
   createdAt  DateTime    @default(now()) @map("created_at")
   offers     QuoteOffer[]
 
@@ -130,8 +157,9 @@ model QuoteOffer {
   quote        Quote      @relation(fields: [quoteId], references: [id])
   printPointId String     @map("print_point_id") @db.Uuid
   printPoint   PrintPoint @relation(fields: [printPointId], references: [id])
-  pricePerPage Int        @map("price_per_page")
-  total        Int
+  pricePerPage  Int @map("price_per_page")
+  printSubtotal Int @map("print_subtotal")
+  total         Int
 
   @@unique([quoteId, printPointId])
   @@index([quoteId])
@@ -154,14 +182,20 @@ model Order {
   commissionBps    Int         @map("commission_bps")
   commissionAmount Int         @map("commission_amount")
   total            Int
-  currency         String      @default("RUB")
-  status           OrderStatus @default(CREATED)
+  currency         String       @default("RUB")
+  bindingType      BindingCode? @map("binding_type")
+  bindingPrice     Int          @default(0) @map("binding_price")
+  revision         Int          @default(1)
+  status           OrderStatus  @default(CREATED)
   pickupCode       String?     @unique @map("pickup_code")
   cancelReason     String?     @map("cancel_reason")
   createdAt        DateTime    @default(now()) @map("created_at")
   updatedAt        DateTime    @updatedAt @map("updated_at")
-  payment          Payment?
+  payment            Payment?
   idempotencyRecords IdempotencyRecord[]
+  review             Review?
+  notifications      Notification[]
+  events             OrderEvent[]
 
   @@index([userId, createdAt])
   @@index([printPointId, status])
@@ -198,4 +232,56 @@ model IdempotencyRecord {
   @@unique([userId, key])
   @@index([expiresAt])
   @@map("idempotency_records")
+}
+
+model BindingType {
+  code         BindingCode @id
+  priceKopecks Int         @map("price_kopecks")
+  isActive     Boolean     @default(true) @map("is_active")
+
+  @@map("binding_types")
+}
+
+model Review {
+  id           String     @id @default(uuid()) @db.Uuid
+  orderId      String     @unique @map("order_id") @db.Uuid
+  order        Order      @relation(fields: [orderId], references: [id])
+  printPointId String     @map("print_point_id") @db.Uuid
+  printPoint   PrintPoint @relation(fields: [printPointId], references: [id])
+  userId       String     @map("user_id") @db.Uuid
+  user         User       @relation(fields: [userId], references: [id])
+  rating       Int
+  text         String?
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([printPointId, createdAt])
+  @@map("reviews")
+}
+
+model Notification {
+  id             String   @id @default(uuid()) @db.Uuid
+  orderId        String   @map("order_id") @db.Uuid
+  order          Order    @relation(fields: [orderId], references: [id])
+  type           String
+  recipientEmail String   @map("recipient_email")
+  sender         String
+  subject        String
+  body           String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([orderId, type])
+  @@map("notifications")
+}
+
+model OrderEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  order     Order    @relation(fields: [orderId], references: [id])
+  revision  Int
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([orderId, revision])
+  @@index([orderId])
+  @@map("order_events")
 }
