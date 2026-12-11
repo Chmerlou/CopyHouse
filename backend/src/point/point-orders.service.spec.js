@@ -101,3 +101,21 @@ describe('PointOrdersService list', () => {
     expect(prisma.order.findMany).not.toHaveBeenCalled();
   });
 });
+
+it('rejects a ready transition already completed by another employee', async () => {
+  const update = jest.fn().mockRejectedValue(Object.assign(new Error('No matching order'), { code: 'P2025' }));
+  const tx = { order: { update }, orderEvent: { create: jest.fn() }, notification: { create: jest.fn() } };
+  const prisma = {
+    order: { findUnique: jest.fn().mockResolvedValue({ ...ORDER, status: 'PRINTING' }) },
+    $transaction: (callback) => callback(tx),
+  };
+  const realtime = { publish: jest.fn() };
+
+  await expect(new PointOrdersService(prisma, realtime).ready({ id: 'owner-1' }, ORDER.id)).rejects.toMatchObject({
+    response: { statusCode: 409, code: 'INVALID_STATUS_TRANSITION' },
+  });
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: ORDER.id, status: 'PRINTING' } }));
+  expect(tx.orderEvent.create).not.toHaveBeenCalled();
+  expect(tx.notification.create).not.toHaveBeenCalled();
+  expect(realtime.publish).not.toHaveBeenCalled();
+});

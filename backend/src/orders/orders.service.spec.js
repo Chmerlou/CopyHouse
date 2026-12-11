@@ -56,6 +56,7 @@ describe('OrdersService', () => {
       quote: { findUnique: jest.fn().mockResolvedValue(quote()) },
       printPoint: { findUnique: jest.fn().mockResolvedValue(point()) },
       bindingType: { findUnique: jest.fn() },
+      notification: { findUnique: jest.fn() },
       orderEvent: { create: jest.fn().mockResolvedValue({}) },
       order: {
         create: jest.fn().mockImplementation(({ data }) =>
@@ -80,6 +81,25 @@ describe('OrdersService', () => {
   }
 
   const request = { quoteId: QUOTE_ID, printPointId: POINT_ID };
+
+  it('only reads the saved ready email for the order owner', async () => {
+    const { service, prisma } = createService();
+    const email = { subject: 'Заказ готов', body: 'Письмо-заглушка' };
+    prisma.order.findUnique.mockResolvedValue({ userId: USER.id });
+    prisma.notification.findUnique.mockResolvedValue(email);
+
+    await expect(service.getReadyEmail({ id: 'another-client' }, KEY)).rejects.toMatchObject({
+      response: { code: 'ORDER_NOT_OWNER' },
+    });
+    expect(prisma.notification.findUnique).not.toHaveBeenCalled();
+    await expect(service.getReadyEmail(USER, KEY)).resolves.toEqual(email);
+    expect(prisma.notification.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { orderId_type: { orderId: KEY, type: 'READY' } },
+    }));
+
+    prisma.notification.findUnique.mockResolvedValue(null);
+    await expect(service.getReadyEmail(USER, KEY)).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+  });
 
   it('snapshots the recomputed price and withholds commission from the total', async () => {
     const { service, prisma } = createService();
