@@ -1,4 +1,4 @@
-const { Controller, Get, HttpCode, Post, UseGuards, Inject, Body, Headers: RequestHeader, Param, Query, Req, Res } = require('@nestjs/common');
+const { Controller, Get, Header, HttpCode, Post, UseGuards, Inject, Body, Headers: RequestHeader, Param, Query, Req, Res } = require('@nestjs/common');
 const { JwtAuthGuard } = require('../auth/jwt-auth.guard');
 const { RolesGuard } = require('../auth/roles.guard');
 const { Roles } = require('../auth/roles.decorator');
@@ -31,6 +31,13 @@ class OrdersController {
     return this.orders.getOne(request.user, orderId);
   }
 
+  @Get(':orderId/ready-email')
+  @Header('Cache-Control', 'no-store')
+  @Roles('CLIENT')
+  getReadyEmail(request, orderId) {
+    return this.orders.getReadyEmail(request.user, orderId);
+  }
+
   @Post(':orderId/pay')
   @HttpCode(200)
   @Roles('CLIENT')
@@ -55,6 +62,8 @@ Req()(OrdersController.prototype, 'list', 0);
 Query()(OrdersController.prototype, 'list', 1);
 Req()(OrdersController.prototype, 'getOne', 0);
 Param('orderId')(OrdersController.prototype, 'getOne', 1);
+Req()(OrdersController.prototype, 'getReadyEmail', 0);
+Param('orderId')(OrdersController.prototype, 'getReadyEmail', 1);
 Req()(OrdersController.prototype, 'pay', 0);
 Param('orderId')(OrdersController.prototype, 'pay', 1);
 Body()(OrdersController.prototype, 'pay', 2);

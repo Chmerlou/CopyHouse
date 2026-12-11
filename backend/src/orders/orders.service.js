@@ -99,6 +99,16 @@ class OrdersService {
     return toOrderClient(order);
   }
 
+  async getReadyEmail(user, orderId) {
+    await this.findOwnOrder(user, orderId);
+    const email = await this.prisma.notification.findUnique({
+      where: { orderId_type: { orderId, type: 'READY' } },
+      select: { sender: true, recipientEmail: true, subject: true, body: true },
+    });
+    if (!email) throw apiError('NOT_FOUND');
+    return email;
+  }
+
   async pay(user, orderId, body) {
     const outcome = body && body.outcome;
     if (outcome !== 'SUCCESS' && outcome !== 'FAILURE') {

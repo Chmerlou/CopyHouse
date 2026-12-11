@@ -16,7 +16,7 @@ const { JwtAuthGuard } = require('../auth/jwt-auth.guard');
 const { RolesGuard } = require('../auth/roles.guard');
 const { Roles } = require('../auth/roles.decorator');
 
-const MAX_PDF_BYTES = 50 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 @Controller('documents')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -27,7 +27,7 @@ class DocumentsController {
 
   @Post()
   @Roles('CLIENT')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PDF_BYTES } }))
+  @UseInterceptors(FileInterceptor('file', { defParamCharset: 'utf8', limits: { fileSize: MAX_UPLOAD_BYTES } }))
   upload(request, file) {
     return this.documents.upload(request.user, file);
   }

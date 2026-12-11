@@ -7,6 +7,7 @@ const POINT_PER_PIXEL = 72 / 96;
 async function imageToPdf(buffer, kind) {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
+  // pdf-lib читает весь ArrayBuffer, а не срез multipart.
   const bytes = Uint8Array.from(buffer);
   const image = kind === 'JPEG' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
   const naturalWidth = image.width * POINT_PER_PIXEL;

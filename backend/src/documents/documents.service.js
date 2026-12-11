@@ -7,6 +7,7 @@ const { apiError } = require('../common/api-error');
 const { countPdfPages } = require('./pdf');
 const { classifyUpload } = require('./classify');
 const { convertDocxToPdf } = require('./convert-docx');
+const { documentName } = require('./filename');
 const { imageToPdf } = require('./image-pdf');
 const { fileAccess, qualifyingOrderWhere } = require('./access');
 
@@ -156,9 +157,10 @@ class DocumentsService {
 
     const forPoint = user.role === 'PrintProvider';
     const storageKey = forPoint ? document.printStorageKey : document.sourceStorageKey;
+    const originalName = documentName(document.originalName);
     return {
       absolutePath: this.absolutePath(storageKey),
-      originalName: forPoint ? pdfDownloadName(document.originalName) : document.originalName,
+      originalName: forPoint ? pdfDownloadName(originalName) : originalName,
       contentType: forPoint ? 'application/pdf' : document.mimeType,
     };
   }
@@ -185,7 +187,7 @@ Inject(PrismaService)(DocumentsService, undefined, 0);
 function toDocument(document) {
   return {
     id: document.id,
-    originalName: document.originalName,
+    originalName: documentName(document.originalName),
     sourceFormat: document.sourceFormat,
     sizeBytes: document.sizeBytes,
     pageCount: document.pageCount,

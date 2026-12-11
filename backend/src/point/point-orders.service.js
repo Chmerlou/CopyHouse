@@ -160,7 +160,7 @@ class PointOrdersService {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const row = await tx.order.update({
-            where: { id: order.id },
+            where: { id: order.id, status: 'PRINTING' },
             data: { status: 'READY', pickupCode, revision: { increment: 1 } },
             include: pointInclude,
           });
@@ -180,6 +180,7 @@ class PointOrdersService {
           return row;
         });
       } catch (error) {
+        if (error?.code === 'P2025') throw apiError('INVALID_STATUS_TRANSITION');
         if (!error || error.code !== 'P2002') throw error;
         const target = error.meta && error.meta.target;
         const fields = Array.isArray(target) ? target.join(' ') : String(target || '');
