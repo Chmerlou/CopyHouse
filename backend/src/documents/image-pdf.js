@@ -7,7 +7,8 @@ const POINT_PER_PIXEL = 72 / 96;
 async function imageToPdf(buffer, kind) {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
-  const image = kind === 'JPEG' ? await pdf.embedJpg(buffer) : await pdf.embedPng(buffer);
+  const bytes = Uint8Array.from(buffer);
+  const image = kind === 'JPEG' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
   const naturalWidth = image.width * POINT_PER_PIXEL;
   const naturalHeight = image.height * POINT_PER_PIXEL;
   const scale = Math.min(A4_WIDTH / naturalWidth, A4_HEIGHT / naturalHeight, 1);

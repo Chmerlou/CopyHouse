@@ -20,7 +20,10 @@ function classifyUpload(file) {
   const pdfMagic = buffer.length >= 4 && buffer.subarray(0, 4).equals(PDF_MAGIC);
 
   if (name.endsWith('.docx') || mime === DOCX_MIME) {
-    const mimeOk = mime === '' || mime === DOCX_MIME;
+    if (isProtected(entries)) {
+      return { error: 'DOCUMENT_PROTECTED' };
+    }
+    const mimeOk = mimeAbsent(mime) || mime === DOCX_MIME;
     if (docxSignature && mimeOk) {
       return size > PDF_LIMIT ? { error: 'FILE_TOO_LARGE' } : { kind: 'DOCX', size };
     }
@@ -33,10 +36,10 @@ function classifyUpload(file) {
     if (size > IMAGE_LIMIT) {
       return { error: 'IMAGE_TOO_LARGE' };
     }
-    if (jpegName && jpegMagic && (mime === '' || mime === 'image/jpeg')) {
+    if (jpegName && jpegMagic && (mimeAbsent(mime) || mime === 'image/jpeg')) {
       return { kind: 'JPEG', size };
     }
-    if (pngName && pngMagic && (mime === '' || mime === 'image/png')) {
+    if (pngName && pngMagic && (mimeAbsent(mime) || mime === 'image/png')) {
       return { kind: 'PNG', size };
     }
     return { error: 'INVALID_IMAGE' };
@@ -66,6 +69,17 @@ function looksLikePdf(file) {
   const byMime = cleanMime(file.mimetype) === 'application/pdf';
   const byMagic = file.buffer.length >= 4 && file.buffer.subarray(0, 4).equals(PDF_MAGIC);
   return byName || byMime || byMagic;
+}
+
+function mimeAbsent(mime) {
+  return mime === '' || mime === 'application/octet-stream' || mime === 'text/plain';
+}
+
+function isProtected(entries) {
+  return entries.some((entry) => {
+    const base = entry.split('/').pop();
+    return base === 'EncryptionInfo' || base === 'EncryptedPackage';
+  });
 }
 
 function cleanMime(value) {
