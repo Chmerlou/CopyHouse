@@ -8,3 +8,12 @@ export const reviewTooLong = "Текст отзыва не длиннее 1000 �
 export const reviewTooEarly = "Отзыв можно оставить только после выдачи заказа";
 export const reviewAlreadyExists = "Отзыв по этому заказу уже оставлен";
 export const reviewTextLimit = 1000;
+
+const reviewPlural = new Intl.PluralRules("ru-RU");
+const reviewNumber = new Intl.NumberFormat("ru-RU");
+
+export function reviewCountLabel(count: number) {
+  const form = reviewPlural.select(count);
+  const noun = form === "one" ? "отзыв" : form === "few" ? "отзыва" : "отзывов";
+  return `${reviewNumber.format(count)} ${noun}`;
+}

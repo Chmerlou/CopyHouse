@@ -396,6 +396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/{orderId}/ready-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Посмотреть письмо о готовности заказа
+         * @description Письмо-заглушка доступно только клиенту-владельцу заказа после её создания.
+         */
+        get: operations["getReadyEmail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{orderId}/pay": {
         parameters: {
             query?: never;
@@ -1939,6 +1959,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderClient"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["OrderNotOwner"];
+        };
+    };
+    getReadyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сохранённое письмо о готовности */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sender: string;
+                        /** Format: email */
+                        recipientEmail: string;
+                        subject: string;
+                        body: string;
+                    };
                 };
             };
             401: components["responses"]["Unauthorized"];

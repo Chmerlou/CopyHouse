@@ -34,10 +34,11 @@ export async function POST(request: NextRequest) {
     return apiError("VALIDATION_ERROR", "Проверьте заполненные поля", 400);
   }
 
+  if (bindingType !== null && bindingType !== "GLUE" && bindingType !== "SPIRAL") {
+    return fieldError("bindingType", "Выберите переплёт: без переплёта, клеевой или пружина");
+  }
+
   if (dataSource === "mock") {
-    if (bindingType !== null && bindingType !== "GLUE" && bindingType !== "SPIRAL") {
-      return fieldError("bindingType", "Выберите переплёт: без переплёта, клеевой или пружина");
-    }
     const bindingPrice = bindingType ? bindingOptions[bindingType].price : 0;
     const pageCount = mockOrderStore.documents.get(documentId)?.pageCount ?? 12;
     const city = user.city.trim().toLocaleLowerCase("ru");
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ documentId, colorMode, copies }),
+      body: JSON.stringify({ documentId, colorMode, copies, ...(bindingType ? { bindingType } : {}) }),
     });
     return NextResponse.json(await backend.json(), { status: backend.status });
   } catch {

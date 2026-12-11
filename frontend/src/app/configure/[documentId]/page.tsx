@@ -32,7 +32,7 @@ async function ProtectedConfigurePage({ params }: { params: Promise<{ documentId
           </Link>
           <p className="work-step">Шаг 2 из 4</p>
         </div>
-        <ConfigureForm documentId={documentId} bindingEnabled={dataSource === "mock"} />
+        <ConfigureForm documentId={documentId} bindingEnabled showMockBindingPrices={dataSource === "mock"} />
       </div>
     </main>
   );

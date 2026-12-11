@@ -3,34 +3,41 @@
 .panel h1 { font-size: 2rem; }
 
 .connection {
-  margin: 12px 0 24px;
+  margin: 12px 0 28px;
   color: var(--color-body);
+  font-size: 13px;
   line-height: 1.5;
 }
 
-.panel dd span { margin-top: 0; }
+.connection[data-connected="false"] { color: var(--color-danger); }
+.sectionTitle { margin: 0 0 8px; font-size: 17px; font-weight: 800; }
 
 .currentStatus { margin: 8px 0 12px; }
 
 .queue { margin: 24px 0; }
-.queue ul { list-style: none; padding: 0; }
+.queue ul { list-style: none; margin: 0; padding: 0; }
 .queue li {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--color-faint);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-edge);
 }
+.queueOrder { display: grid; gap: 2px; overflow-wrap: anywhere; font-size: 14px; }
+.queueOrder > span, .empty { color: var(--color-body); font-size: 13px; }
+.queuePrice { justify-self: end; font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .currentStatus > span { animation: status-pulse 320ms ease-out; }
+  .currentStatus > span { animation: status-pulse 220ms cubic-bezier(0.23, 1, 0.32, 1); }
 
   @keyframes status-pulse {
     45% { transform: scale(1.05); }
   }
 }
+
+.scenario { margin-top: 24px; border-top: 1px dashed var(--color-edge); padding-top: 16px; }
+.scenario > button { margin-top: 12px; }
 
 .actions {
   display: grid;
@@ -39,7 +46,7 @@
   margin-top: 12px;
 }
 
-.actions button { margin: 0; }
+.actions button { margin: 0; border-width: 1px; box-shadow: none; }
 
 .panel button:disabled {
   background: var(--color-panel);
@@ -58,6 +65,9 @@
 .dialog::backdrop { background: rgb(23 23 23 / 48%); }
 
 @media (max-width: 420px) {
+  .queue li { grid-template-columns: minmax(0, 1fr) auto; }
+  .queue li > :last-child { grid-column: 1 / -1; justify-self: start; }
+
   .panel dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;

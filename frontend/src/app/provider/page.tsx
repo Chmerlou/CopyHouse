@@ -12,6 +12,7 @@ import { selectProviderPoint } from "./actions";
 import { OrderQueue } from "./order-queue";
 import { PointSwitcher } from "./point-switcher";
 import { PointPrices } from "./point-prices";
+import { LiveOrderQueue } from "./live-order-queue";
 import { listProviderPoints, providerPointCookie } from "./provider-data";
 import { providerHref, type ProviderView } from "./provider-links";
 
@@ -57,6 +58,7 @@ async function ProviderContent({ searchParams }: { searchParams: SearchParams })
       </nav>
       {view !== "rates" ? (
         <>
+          {point && <LiveOrderQueue />}
           <PointSwitcher points={points.map(({ id, address }) => ({ id, address }))}
             selectedId={point?.id} selectPoint={selectProviderPoint.bind(null, view)} />
           <Suspense fallback={<p className={orderStyles.notice} role="status">Загружаем заказы…</p>}>

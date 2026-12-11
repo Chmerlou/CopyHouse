@@ -67,7 +67,7 @@ describe("PointsContent", () => {
     expect(screen.getByRole("heading", { name: "Выберите точку печати" })).toBeInTheDocument();
     expect(screen.getByTestId("point-selector")).toHaveAttribute("data-selectable", "true");
     expect(screen.getByTestId("point-selector")).toHaveAttribute("data-document", "document-id");
-    expect(screen.getByRole("link", { name: "Перейти к подтверждению" })).toHaveAttribute("href", "/checkout/document-id");
+    expect(screen.getByRole("link", { name: "Перейти к оформлению" })).toHaveAttribute("href", "/checkout/document-id");
     expect(screen.queryByRole("link", { name: "Войти и начать заказ" }))
       .not.toBeInTheDocument();
   });
@@ -84,7 +84,7 @@ describe("PointsContent", () => {
 
     expect(screen.getByTestId("point-selector")).toHaveAttribute("data-selectable", "true");
     expect(screen.getByTestId("point-selector")).not.toHaveAttribute("data-document");
-    expect(screen.getByRole("link", { name: "Загрузить PDF" }))
+    expect(screen.getByRole("link", { name: "Загрузить файл" }))
       .toHaveAttribute("href", "/upload");
   });
 

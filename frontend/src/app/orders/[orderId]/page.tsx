@@ -25,14 +25,13 @@ async function ProtectedOrder({ params, searchParams }: Props) {
   const returnTo = `${routes.order(orderId)}${paymentRetry ? "?payment=retry" : ""}`;
   if (!user) redirect(`${routes.login}?returnTo=${encodeURIComponent(returnTo)}`);
   if (user.role !== "CLIENT") redirect(routeForUser(user));
-  const reviewEnabled = dataSource === "mock";
-  const alreadyReviewed = reviewEnabled && mockOrderStore.orders.get(orderId)?.ownerId === user.id
+  const alreadyReviewed = dataSource === "mock" && mockOrderStore.orders.get(orderId)?.ownerId === user.id
     && mockOrderStore.reviews.has(orderId);
   return (
     <main id="main-content" tabIndex={-1} className={styles.page}>
       <div className={styles.shell}>
         <div className={styles.layout}>
-          <OrderView key={orderId} orderId={orderId} paymentRetry={paymentRetry} reviewEnabled={reviewEnabled} alreadyReviewed={alreadyReviewed} />
+          <OrderView key={orderId} orderId={orderId} paymentRetry={paymentRetry} reviewEnabled alreadyReviewed={alreadyReviewed} liveUpdates={dataSource === "live"} />
           <PixelSprite kind="printer" className={styles.scene} />
         </div>
       </div>

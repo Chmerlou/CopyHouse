@@ -10,6 +10,7 @@ const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingm
 const PDF_MIME = "application/pdf";
 
 export const uploadAccept = `${PDF_MIME},.pdf,${DOCX_MIME},.docx,image/jpeg,.jpg,.jpeg,image/png,.png`;
+export const uploadLimitsText = "Один файл на заказ. PDF и DOCX — до 50 МБ, JPEG и PNG — до 15 МБ.";
 
 export function isImage(format: SourceFormat | null): boolean {
   return format === "JPEG" || format === "PNG";

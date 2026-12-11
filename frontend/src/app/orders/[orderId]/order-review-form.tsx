@@ -80,23 +80,29 @@ export function OrderReviewForm({ orderId, alreadyReviewed }: { orderId: string;
     <form className={styles.reviewForm} onSubmit={submit} aria-labelledby="review-title">
       <h2 id="review-title">Отзыв о точке</h2>
       <fieldset disabled={sending}>
-        <legend>{ratingPrompt}. Текст можно не писать.</legend>
-        <div className={styles.reviewStars}>
+        <legend>Оценка точки</legend>
+        <div className={styles.reviewStars} data-invalid={error === ratingPrompt}>
           {ratings.map((value) => (
             <label key={value} data-filled={value <= rating}>
               <input ref={value === 1 ? firstStar : undefined} type="radio" name="review-rating" value={value}
-                aria-label={`${value} из 5`} checked={rating === value} onChange={() => { setRating(value); setError(""); }} />
+                aria-label={`${value} из 5`}
+                aria-describedby={error === ratingPrompt ? "review-rating-error" : undefined}
+                checked={rating === value} onChange={() => { setRating(value); if (error === ratingPrompt) setError(""); }} />
               <span aria-hidden="true">{value <= rating ? "★" : "☆"}</span>
             </label>
           ))}
         </div>
+        {error === ratingPrompt && <p id="review-rating-error" role="alert" className={styles.error}>{error}</p>}
         <label htmlFor="review-text">Текст отзыва (необязательно)</label>
-        <textarea id="review-text" ref={textInput} rows={4} value={text} onChange={(event) => {
+        <textarea id="review-text" ref={textInput} rows={4} value={text}
+          aria-invalid={error === reviewTooLong} aria-describedby={error === reviewTooLong ? "review-text-error" : undefined}
+          onChange={(event) => {
           setText(event.target.value);
           if (error === reviewTooLong) setError("");
         }} />
+        {error === reviewTooLong && <p id="review-text-error" role="alert" className={styles.error}>{error}</p>}
       </fieldset>
-      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {error && error !== ratingPrompt && error !== reviewTooLong && <p role="alert" className={styles.error}>{error}</p>}
       <button ref={submitButton} className={styles.primary} type="submit" aria-disabled={sending}>
         {sending ? "Публикуем…" : "Опубликовать отзыв"}
       </button>

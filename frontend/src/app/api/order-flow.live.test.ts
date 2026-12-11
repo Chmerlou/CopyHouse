@@ -25,6 +25,8 @@ import { POST as quote } from "./quotes/route";
 import { POST as createOrder } from "./orders/route";
 import { GET as getOrder } from "./orders/[orderId]/route";
 import { POST as payOrder } from "./orders/[orderId]/pay/route";
+import { POST as reviewOrder } from "./orders/[orderId]/reviews/route";
+import { GET as listReviews } from "./print-points/[printPointId]/reviews/route";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -103,4 +105,66 @@ it("blocks a print provider from using client upload", async () => {
 
   expect(response.status).toBe(403);
   expect(backend).not.toHaveBeenCalled();
+});
+
+it("publishes an issued order's review and forwards an already reviewed conflict", async () => {
+  auth.getCurrentUser.mockResolvedValue(clientFixture);
+  const { id: orderId } = orderFixtures[0];
+  const params = { params: Promise.resolve({ orderId }) };
+  const path = `/orders/${orderId}/reviews`;
+  const review = { rating: 5, text: "Хорошая печать" };
+  const backend = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const request = new Request(url, init);
+    expect(request.url).toBe(`http://localhost:3000/api${path}`);
+    expect(request.headers.get("authorization")).toBe("Bearer backend-token");
+    expect(await request.json()).toEqual(review);
+    return backend.mock.calls.length === 1
+      ? Response.json(review, { status: 201 })
+      : Response.json({ code: "REVIEW_ALREADY_EXISTS" }, { status: 409 });
+  });
+  const submit = () => reviewOrder(new NextRequest(`http://localhost:3001/api${path}`, {
+    method: "POST",
+    body: JSON.stringify(review),
+    headers: { cookie: "copyhouse_session=backend-token" },
+  }), params);
+
+  const published = await submit();
+  expect(published.status).toBe(201);
+  expect(await published.json()).toEqual(review);
+  const duplicate = await submit();
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toMatchObject({ code: "REVIEW_ALREADY_EXISTS" });
+});
+
+it("loads a guest's page of public reviews for the selected city", async () => {
+  auth.getCurrentUser.mockResolvedValue(null);
+  const printPointId = orderFixtures[0].printPoint.id;
+  const path = `/print-points/${printPointId}/reviews?${new URLSearchParams({ city: "Москва", page: "2", limit: "20" })}`;
+  const reviews = { items: [], pagination: { page: 2, limit: 20, totalItems: 0, totalPages: 0 } };
+  const backend = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(reviews));
+
+  const result = await listReviews(new NextRequest(`http://localhost:3001/api${path}`), {
+    params: Promise.resolve({ printPointId }),
+  });
+
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual(reviews);
+  expect(backend).toHaveBeenCalledWith(`http://localhost:3000/api${path}`, expect.objectContaining({ cache: "no-store" }));
+});
+
+it("sends the selected binding to the live quote service", async () => {
+  auth.getCurrentUser.mockResolvedValue(clientFixture);
+  const input = { documentId: uploadedDocumentFixture.id, colorMode: "BW", copies: 1, bindingType: "SPIRAL" };
+  const calculation = { ...input, bindingPrice: 24350, offers: [{ printSubtotal: 1000, total: 25350 }] };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const request = new Request(url, init);
+    expect(request.url).toBe("http://localhost:3000/api/quotes");
+    expect(await request.json()).toEqual(input);
+    return Response.json(calculation, { status: 201 });
+  });
+  const result = await quote(new NextRequest("http://localhost:3001/api/quotes", {
+    method: "POST", body: JSON.stringify(input), headers: { cookie: "copyhouse_session=backend-token" },
+  }));
+  expect(result.status).toBe(201);
+  expect(await result.json()).toEqual(calculation);
 });

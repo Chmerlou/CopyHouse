@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { printPointFixtures, uploadedDocumentFixture } from "@/shared/api/contract-fixtures";
@@ -30,9 +30,9 @@ const quote = {
 } satisfies ApiSchema<"Quote">;
 
 vi.mock("next/link", () => ({
-  default: ({ children, href, onNavigate }: {
-    children: React.ReactNode; href: string; onNavigate?: (event: { preventDefault(): void }) => void;
-  }) => <a href={href} onClick={(event) => { event.preventDefault(); onNavigate?.(event); }}>{children}</a>,
+  default: ({ children, href, onNavigate, "aria-label": label }: {
+    children: React.ReactNode; href: string; "aria-label"?: string; onNavigate?: (event: { preventDefault(): void }) => void;
+  }) => <a href={href} aria-label={label} onClick={(event) => { event.preventDefault(); onNavigate?.(event); }}>{children}</a>,
 }));
 
 describe("PointSelector", () => {
@@ -72,6 +72,58 @@ describe("PointSelector", () => {
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByText("Выбрать")).not.toBeInTheDocument();
     expect(sessionStorage.getItem(SELECTED_PRINT_POINT_KEY)).toBe("saved-point");
+  });
+
+  it("shows a point rating and a separate reviews link without selecting the point", async () => {
+    const user = userEvent.setup();
+    const [rated, empty] = response;
+    render(<PointSelector city="Москва" listPrintPoints={async () => [
+      { ...rated, ratingCount: 3, ratingAvgHundredths: 467 },
+      { ...empty, ratingCount: 0 },
+    ]} />);
+
+    expect(await screen.findByText("4,67 из 5")).toBeVisible();
+    expect(screen.getByText("3 отзыва")).toBeVisible();
+    expect(screen.getByText("Отзывов пока нет")).toBeVisible();
+    const link = screen.getByRole("link", { name: /Читать отзывы о точке CopyHouse Дорожная/ });
+    expect(link).toHaveTextContent("3 отзыва");
+    expect(link).toHaveAttribute("href", `/points/${rated.id}/reviews?city=%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B0`);
+    await user.click(link);
+    expect(screen.getByRole("radio", { name: /CopyHouse Дорожная/ })).not.toBeChecked();
+  });
+
+  it("shows ratings from the catalog response and links to the point card", async () => {
+    const [rated, empty, legacy] = printPointFixtures;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      items: [
+        { ...rated, ratingCount: 3, ratingAvgHundredths: 467 },
+        { ...empty, ratingCount: 0 },
+        legacy,
+      ],
+      pagination: { page: 1, limit: 100, totalItems: 3, totalPages: 1 },
+    }));
+
+    render(<PointSelector />);
+
+    const [ratedCard, emptyCard, legacyCard] = await screen.findAllByRole("article");
+    expect(within(ratedCard).getByText("4,67 из 5")).toBeVisible();
+    expect(within(ratedCard).getByText("3 отзыва")).toBeVisible();
+    expect(within(ratedCard).getByRole("link", { name: /Читать отзывы/ })).toHaveAttribute(
+      "href", `/points/${rated.id}/reviews?city=${encodeURIComponent(rated.city)}`,
+    );
+    expect(within(emptyCard).getByText("Отзывов пока нет")).toBeVisible();
+    expect(within(legacyCard).queryByText("Отзывов пока нет")).not.toBeInTheDocument();
+  });
+
+  it("asks guests for a city when the catalog API requires one", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      code: "VALIDATION_ERROR", details: [{ field: "city", message: "Укажите город" }],
+    }, { status: 400 }));
+
+    render(<PointSelector showCity />);
+
+    expect(await screen.findByText("Укажите город, чтобы увидеть точки печати.")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("loads every catalog page before rendering the selector", async () => {

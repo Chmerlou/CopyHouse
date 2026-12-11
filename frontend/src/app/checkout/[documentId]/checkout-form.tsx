@@ -124,8 +124,8 @@ export function CheckoutForm({ documentId, createOrder = requestOrder, payOrder 
         <div><dt>Печать</dt><dd><strong>{settings.colorMode === "BW" ? "Чёрно-белая" : "Цветная"}, {settings.copies} экз.</strong>
           <span>{money.format(settings.pricePerPage / 100)} за страницу</span>
           {settings.printSubtotal !== undefined && <span>{money.format(settings.printSubtotal / 100)}</span>}</dd></div>
-        {settings.bindingPrice !== undefined && <div><dt>Переплёт</dt><dd>
-          {settings.bindingType ? bindingOptions[settings.bindingType].label : "Без переплёта"}
+        {settings.bindingType && settings.bindingPrice !== undefined && <div><dt>Переплёт</dt><dd>
+          {bindingOptions[settings.bindingType].label}
           <span>{money.format(settings.bindingPrice / 100)}</span>
         </dd></div>}
       </dl>

@@ -3,24 +3,34 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiSchema } from "@/shared/api/contract";
+import type { components } from "@/shared/api/schema-v2";
 import { readPrintOptions, readSelectedPrintPointId, saveSelectedPrintPointId, type PrintOptions } from "@/shared/order-draft";
+import { reviewCountLabel } from "@/shared/order-review";
 import { PointRequestError, quoteMatchesOptions, requestQuote, saveQuotedPoint, type Quote, type QuoteOffer } from "@/shared/print-quote";
 import { routes } from "@/shared/routes";
-import { PointReviews } from "./point-reviews";
+import { RatingStars } from "@/shared/ui/print-indicators";
 import styles from "./points.module.css";
 
-type PrintPoint = ApiSchema<"PrintPointPublic">;
-type PrintPointList = ApiSchema<"PrintPointPublicList">;
+type PrintPoint = ApiSchema<"PrintPointPublic"> & Partial<Pick<components["schemas"]["PrintPointPublic"], "ratingCount" | "ratingAvgHundredths">>;
+type PrintPointList = Omit<ApiSchema<"PrintPointPublicList">, "items"> & { items: PrintPoint[] };
 type OfferPoint = QuoteOffer & { id: string };
 type CreateQuote = (input: PrintOptions) => Promise<Quote>;
 
 export type ListPrintPoints = (city?: string) => Promise<PrintPoint[]>;
 
+class CatalogCityRequired extends Error {}
+
 async function requestPrintPointPage(page: number, city?: string): Promise<PrintPointList> {
   const query = new URLSearchParams({ page: String(page), limit: "100" });
   if (city) query.set("city", city);
   const response = await fetch(`/api/print-points?${query}`, { cache: "no-store" });
-  if (response.status === 400 && city) throw new PointRequestError("Проверьте название города.");
+  if (response.status === 400) {
+    if (city) throw new PointRequestError("Проверьте название города.");
+    const error = await response.json().catch(() => null) as ApiSchema<"Error"> | null;
+    if (error?.code === "VALIDATION_ERROR" && error.details?.some(({ field }) => field === "city")) {
+      throw new CatalogCityRequired();
+    }
+  }
   if (!response.ok) throw new PointRequestError("Попробуйте загрузить список ещё раз.");
 
   return response.json() as Promise<PrintPointList>;
@@ -53,7 +63,7 @@ export function PointSelector({
   city,
   showCity = false,
   documentId,
-  reviewsEnabled = false,
+  ratingsEnabled = true,
   createQuote = requestQuote,
 }: {
   listPrintPoints?: ListPrintPoints;
@@ -63,14 +73,14 @@ export function PointSelector({
   city?: string;
   showCity?: boolean;
   documentId?: string;
-  reviewsEnabled?: boolean;
+  ratingsEnabled?: boolean;
   createQuote?: CreateQuote;
 }) {
   const [points, setPoints] = useState<Array<PrintPoint | OfferPoint>>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [missingPreferred, setMissingPreferred] = useState(false);
-  const [status, setStatus] = useState<"loading" | "ready" | "error" | "missing">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error" | "missing" | "city-required">("loading");
   const [error, setError] = useState<PointRequestError | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const restoreFocus = useRef(false);
@@ -111,7 +121,7 @@ export function PointSelector({
     void load().catch((reason: unknown) => {
       if (!active) return;
       setError(reason instanceof PointRequestError ? reason : null);
-      setStatus("error");
+      setStatus(reason instanceof CatalogCityRequired ? "city-required" : "error");
     });
 
     return () => {
@@ -174,6 +184,10 @@ export function PointSelector({
     );
   }
 
+  if (status === "city-required") {
+    return <p className={styles.state} role="status">Укажите город, чтобы увидеть точки печати.</p>;
+  }
+
   if (status === "missing" && documentId) {
     return (
       <div ref={focusResults} tabIndex={-1} className={styles.state}>
@@ -192,7 +206,7 @@ export function PointSelector({
           : city ? "Проверьте название города или выберите другой." : "Попробуйте зайти позже."}</p>
         {documentId
           ? <Link href={routes.configure(documentId)}>Изменить параметры</Link>
-          : city ? <Link href={routes.points}>Показать все города</Link>
+          : city ? <Link href={routes.points}>Выбрать другой город</Link>
             : <button type="button" onClick={reload}>Обновить список</button>}
       </div>
     );
@@ -202,46 +216,59 @@ export function PointSelector({
     <ul className={styles.pointList}>
       {points.map((point) => {
         const isSelected = point.id === selectedId;
+        const nameId = `point-name-${point.id}`;
+        const addressId = `point-address-${point.id}`;
+        const hoursId = `point-hours-${point.id}`;
+        const priceId = `point-price-${point.id}`;
         const address = showCity && !point.address.toLocaleLowerCase("ru").startsWith(`${point.city.toLocaleLowerCase("ru")},`)
           ? `${point.city}, ${point.address}` : point.address;
-        const details = (
-          <>
-            <span className={styles.pointMain}>
-              <strong>{point.name}</strong>
-              <span>{address}</span>
-              <span className={styles.hours}>{point.workingHours}</span>
-            </span>
-            {"total" in point ? (
-              <span className={styles.offerTotal}><small>За весь заказ</small>{money.format(point.total / 100)}</span>
-            ) : (
-              <span className={styles.prices}>
-                <span><small>Ч/б страница</small>{money.format(point.pricePerPageBw / 100)}</span>
-                <span><small>Цветная страница</small>{money.format(point.pricePerPageColor / 100)}</span>
-              </span>
-            )}
-          </>
-        );
+        const quoted = "total" in point;
+        const reviewCount = !quoted ? point.ratingCount : undefined;
+        const rating = !quoted ? point.ratingAvgHundredths : undefined;
+        const reviewLabel = reviewCount ? reviewCountLabel(reviewCount) : null;
 
         return (
           <li key={point.id}>
-            {selectable ? (
-              <label
-                className={`${styles.point} ${isSelected ? styles.selected : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="print-point"
-                  value={point.id}
-                  checked={isSelected}
-                  onChange={() => selectPoint(point.id)}
-                />
-                {details}
-                <span className={styles.choice}>{isSelected ? "Выбрано" : "Выбрать"}</span>
-              </label>
-            ) : (
-              <article className={`${styles.point} ${styles.readOnly}`}>{details}</article>
-            )}
-            {reviewsEnabled && !("total" in point) && <PointReviews pointId={point.id} city={point.city} />}
+            <article className={`${styles.point} ${!selectable ? styles.readOnly : isSelected ? styles.selected : ""}`}>
+              <span className={styles.pointMain}>
+                <strong id={nameId}>{point.name}</strong>
+                {ratingsEnabled && reviewCount === 0 && (
+                  <span className={styles.pointRating}>Отзывов пока нет</span>
+                )}
+                {ratingsEnabled && reviewLabel && rating !== undefined && (
+                  <span className={styles.pointRating}>
+                    <RatingStars rating={rating / 100} precision={2} />
+                    <Link href={routes.pointReviews(point.id, city ?? point.city)} aria-label={`${reviewLabel}. Читать отзывы о точке ${point.name}`}>
+                      {reviewLabel}
+                    </Link>
+                  </span>
+                )}
+                <span id={addressId}>{address}</span>
+                <span id={hoursId} className={styles.hours}>{point.workingHours}</span>
+              </span>
+              {quoted ? (
+                <span id={priceId} className={styles.offerTotal}><small>За весь заказ</small>{money.format(point.total / 100)}</span>
+              ) : (
+                <span id={priceId} className={styles.prices}>
+                  <span><small>Ч/б страница</small>{money.format(point.pricePerPageBw / 100)}</span>
+                  <span><small>Цветная страница</small>{money.format(point.pricePerPageColor / 100)}</span>
+                </span>
+              )}
+              {selectable && (
+                <label className={`${styles.choice} ${styles.pointChoice}`}>
+                  <input
+                    type="radio"
+                    name="print-point"
+                    value={point.id}
+                    aria-labelledby={nameId}
+                    aria-describedby={`${addressId} ${hoursId} ${priceId}`}
+                    checked={isSelected}
+                    onChange={() => selectPoint(point.id)}
+                  />
+                  {isSelected ? "Выбрано" : "Выбрать"}
+                </label>
+              )}
+            </article>
           </li>
         );
       })}
@@ -267,7 +294,7 @@ export function PointSelector({
       {continueHref && (!documentId || selected) ? (
         <div className={`${styles.continueAction} ${selected ? styles.stickyAction : ""}`}>
           <span className={styles.selectionStatus} aria-live="polite">
-            {selected ? <><strong>{selected.name}</strong>{"total" in selected ? ` · ${money.format(selected.total / 100)}` : " · Выбрано для заказа"}</> : "Можно выбрать копицентр заранее."}
+            {selected && <><strong>{selected.name}</strong>{"total" in selected ? ` · ${money.format(selected.total / 100)}` : " · Выбрано для заказа"}</>}
           </span>
           <Link href={continueHref} onNavigate={saveSelection}>{continueLabel}</Link>
         </div>

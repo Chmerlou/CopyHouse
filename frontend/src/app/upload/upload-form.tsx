@@ -1,7 +1,7 @@
 "use client";
 
 import { type ChangeEvent, type DragEvent, type MouseEvent, useEffect, useRef, useState } from "react";
-import { uploadAccept, uploadFormat, validateUpload, type UploadedDocument } from "@/shared/upload-policy";
+import { uploadAccept, uploadFormat, uploadLimitsText, validateUpload, type UploadedDocument } from "@/shared/upload-policy";
 import { uploadDocument as defaultUploadDocument, uploadErrorMessages } from "./upload-client";
 import styles from "./upload.module.css";
 
@@ -159,7 +159,7 @@ export function UploadForm({
     <section className={styles.workspace} aria-labelledby="upload-title">
       <div className={styles.heading}>
         <h1 id="upload-title">Загрузите <span>файл</span></h1>
-        <p>{multiFormat ? "PDF и DOCX — до 50 МБ, JPEG и PNG — до 15 МБ. Один файл на заказ." : "Загрузите один PDF размером до 50 МБ. Количество страниц определится автоматически."}</p>
+        <p>{multiFormat ? uploadLimitsText : "Загрузите один PDF размером до 50 МБ. Количество страниц определится автоматически."}</p>
       </div>
 
       <p className={styles.srOnly} aria-live="polite">
@@ -250,7 +250,7 @@ export function UploadForm({
                         Удалить
                       </button>
                     ) : (
-                      <span className={styles.fileStatus}>Готов к загрузке</span>
+                      <span className={styles.fileStatus}>Загружается</span>
                     )}
                   </li>
                 );

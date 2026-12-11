@@ -8,48 +8,81 @@
 }
 
 .live { background: var(--color-panel); }
+.live[data-status="PAID"], .live[data-status="PRINTING"] { background: #dfeefc; }
 .live[data-status="READY"] { background: var(--accent); }
+.live[data-failed="true"] { border-color: var(--color-danger); color: var(--color-danger); background: var(--color-raised); }
 .binding { background: var(--paper); }
 
 .rating {
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 4px 12px;
 }
 
 .rating .stars {
   display: inline-flex;
-  color: var(--color-ink);
+  gap: 2px;
   white-space: nowrap;
   line-height: 1;
 }
 
 .star {
   position: relative;
-  display: inline-block;
-  width: 1em;
-  height: 1em;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  --star-outline: #0c0d19;
+  --star-empty-outline: #535762;
+  --star-blue: #045fcc;
+  --star-empty: #f8f7f4;
+  background: linear-gradient(to right, var(--star-outline) var(--star-fill), var(--star-empty-outline) var(--star-fill));
+  /* Use whole-pixel steps on the lower tips at the default 18px size. */
+  clip-path: polygon(
+    58.33% 0, 58.33% 8.33%, 63.89% 8.33%, 63.89% 16.67%,
+    66.67% 16.67%, 66.67% 27.78%, 88.89% 27.78%, 88.89% 33.33%,
+    100% 33.33%, 100% 50%, 94.44% 50%, 94.44% 55.56%,
+    88.89% 55.56%, 88.89% 61.11%, 83.33% 61.11%, 83.33% 66.67%,
+    86.11% 66.67%, 86.11% 88.89%, 83.33% 88.89%, 83.33% 94.44%,
+    61.11% 94.44%, 61.11% 88.89%, 55.56% 88.89%, 55.56% 83.33%,
+    44.44% 83.33%, 44.44% 88.89%, 38.89% 88.89%, 38.89% 94.44%,
+    16.67% 94.44%, 16.67% 88.89%, 13.89% 88.89%, 13.89% 66.67%,
+    16.67% 66.67%,
+    16.67% 61.11%, 11.11% 61.11%, 11.11% 55.56%,
+    5.56% 55.56%, 5.56% 50%, 0 50%, 0 33.33%,
+    11.11% 33.33%, 11.11% 27.78%, 33.33% 27.78%, 33.33% 16.67%,
+    36.11% 16.67%, 36.11% 8.33%, 41.67% 8.33%, 41.67% 0
+  );
 }
 
-.emptyStar,
-.filledStar {
+.star::before {
+  content: "";
   position: absolute;
   inset: 0;
-  display: block;
-  overflow: hidden;
-  line-height: 1;
+  background: linear-gradient(to right, var(--star-blue) var(--star-fill), var(--star-empty) var(--star-fill));
+  clip-path: polygon(
+    58.33% 8.33%, 58.33% 16.67%, 61.11% 16.67%, 61.11% 22.22%,
+    63.89% 22.22%, 63.89% 27.78%, 66.67% 27.78%, 66.67% 33.33%,
+    88.89% 33.33%, 88.89% 36.11%, 94.44% 36.11%, 94.44% 47.22%,
+    88.89% 47.22%, 88.89% 50%, 83.33% 50%, 83.33% 55.56%,
+    77.78% 55.56%, 77.78% 66.67%, 80.56% 66.67%, 80.56% 83.33%,
+    77.78% 83.33%, 77.78% 88.89%, 66.67% 88.89%, 66.67% 83.33%,
+    61.11% 83.33%, 61.11% 77.78%, 55.56% 77.78%, 55.56% 72.22%,
+    44.44% 72.22%, 44.44% 77.78%, 38.89% 77.78%, 38.89% 83.33%,
+    33.33% 83.33%, 33.33% 88.89%, 22.22% 88.89%, 22.22% 83.33%,
+    19.44% 83.33%, 19.44% 66.67%, 22.22% 66.67%, 22.22% 55.56%,
+    16.67% 55.56%, 16.67% 50%, 11.11% 50%, 11.11% 47.22%,
+    5.56% 47.22%, 5.56% 36.11%, 11.11% 36.11%, 11.11% 33.33%,
+    33.33% 33.33%, 33.33% 27.78%, 36.11% 27.78%, 36.11% 22.22%,
+    38.89% 22.22%, 38.89% 16.67%, 41.67% 16.67%, 41.67% 8.33%
+  );
 }
 
-.filledStar {
-  inset-inline-end: auto;
-  width: 0;
-}
-
-.emptyStar {
-  color: var(--color-ink);
-}
-
-.filledStar {
-  color: var(--color-ink);
+@media (forced-colors: active) {
+  .star {
+    forced-color-adjust: none;
+    --star-outline: CanvasText;
+    --star-empty-outline: CanvasText;
+    --star-blue: Highlight;
+    --star-empty: Canvas;
+  }
 }

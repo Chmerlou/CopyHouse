@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { routes } from "@/shared/routes";
+import { uploadLimitsText } from "@/shared/upload-policy";
 import { PixelSprite } from "./pixel-sprite";
 import styles from "./page.module.css";
 
@@ -8,12 +9,12 @@ const orderSteps = [
   {
     title: "Загрузите файл",
     art: "paper",
-    text: "Загрузите один PDF до 50 МБ. Количество страниц определится автоматически.",
+    text: uploadLimitsText,
   },
   {
     title: "Настройте печать",
     art: "printer",
-    text: "Выберите чёрно-белую или цветную печать и укажите число копий.",
+    text: "Выберите цвет печати, укажите число копий и при необходимости добавьте переплёт.",
   },
   {
     title: "Сравните точки",
@@ -46,7 +47,7 @@ export default function Home() {
 
           <div className={styles.heroContent}>
             <h1 id="hero-title" className={styles.title}>
-              <span>Загрузите PDF.</span>{" "}
+              <span>Загрузите файл.</span>{" "}
               <span>Выберите копицентр.</span>
             </h1>
             <p className={styles.lead}>
@@ -63,7 +64,7 @@ export default function Home() {
           </div>
 
           <ol className={styles.statuses} aria-label="Этапы заказа">
-            <li className={styles.status}>Загрузить PDF</li>
+            <li className={styles.status}>Загрузить файл</li>
             <li className={styles.status}>Настроить печать</li>
             <li className={`${styles.status} ${styles.statusReady}`}>
               Сравнить цены
@@ -100,11 +101,11 @@ export default function Home() {
             <div className={styles.guideQuestions}>
               <details>
                 <summary>Что можно загрузить?</summary>
-                <p>Один PDF до 50 МБ на заказ. Если нужны только отдельные страницы, сохраните их в новый PDF перед загрузкой.</p>
+                <p>{uploadLimitsText} Если нужны только отдельные страницы, сохраните их в отдельный PDF перед загрузкой.</p>
               </details>
               <details>
                 <summary>Что проверить перед загрузкой?</summary>
-                <p>Откройте PDF и проверьте поля, ориентацию и порядок страниц. Убедитесь, что в файле только те страницы, которые нужно напечатать.</p>
+                <p>Откройте файл и проверьте ориентацию. Для PDF и DOCX проверьте поля и порядок страниц. Оставьте только те страницы, которые нужно напечатать.</p>
               </details>
               <details>
                 <summary>Будут ли списаны деньги?</summary>
@@ -123,7 +124,7 @@ export default function Home() {
           <Link className={styles.footerBrand} href={routes.home} aria-label="CopyHouse, главная">COPYHOUSE</Link>
           <nav aria-label="Нижняя навигация">
             <Link href="/#how-it-works">Как работает</Link>
-            <Link href="/#pdf-guide">Подготовка PDF</Link>
+            <Link href="/#pdf-guide">Подготовка файлов</Link>
             <Link href={routes.points}>Точки печати</Link>
           </nav>
         </div>

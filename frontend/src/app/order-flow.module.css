@@ -41,8 +41,8 @@
 .summary dt, .summary dd { margin: 0; }
 .summary dt { color: var(--color-body); font-size: 13px; }
 .summary dd { color: var(--color-heading); font-size: 14px; text-align: right; overflow-wrap: anywhere; }
-.summary dd strong, .summary dd span { display: block; }
-.summary dd span { margin-top: 3px; color: var(--color-body); font-size: 12px; }
+.summary dd > strong, .summary dd > span:not([class]) { display: block; }
+.summary dd > span:not([class]) { margin-top: 3px; color: var(--color-body); font-size: 12px; }
 .summary .total { border: 0; padding-top: 18px; }
 .total dt, .total dd { color: var(--ink); font-size: 17px; font-weight: 850; }
 .total dd { font-variant-numeric: tabular-nums; }
@@ -75,11 +75,27 @@
 .reviewStars { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 12px; }
 .reviewStars label { display: grid; position: relative; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-edge); font-size: 24px; cursor: pointer; }
 .reviewStars label[data-filled="true"] { border-color: var(--ink); background: var(--accent); }
+.reviewStars label:has(input:checked) { box-shadow: inset 0 0 0 1px var(--ink); }
 .reviewStars label:has(input:focus-visible) { outline: 2px solid #1a6fd1; outline-offset: 2px; }
 .reviewStars input { position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .reviewForm textarea { display: block; width: 100%; margin-top: 6px; border: 1px solid var(--ink); background: var(--paper); padding: 8px 10px; font: inherit; resize: vertical; }
+.reviewForm textarea[aria-invalid="true"], .reviewStars[data-invalid="true"] label { border-color: var(--color-danger); }
+.reviewForm fieldset .error { margin: 6px 0 12px; }
 .error { margin: 16px 0 0; color: var(--color-danger); font-size: 14px; }
 .paymentNote { margin-top: 14px; color: var(--color-body); font-size: 13px; line-height: 1.5; }
+.statusToast {
+  position: fixed;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  z-index: 20;
+  max-inline-size: min(360px, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px 16px;
+  border: 2px solid var(--ink);
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: var(--pixel-shadow);
+}
 .checkoutCard h1 { margin-bottom: 18px; }
 .checkoutBar { margin-top: 18px; background: var(--color-raised); }
 .checkoutBar .paymentNote { margin: 5px 0 0; }
@@ -123,8 +139,11 @@
 }
 
 .pickupCode, .pickupPlace { display: grid; gap: 4px; }
+.pickupNotice p { margin: 0; line-height: 1.5; }
+.pickupNotice a { display: inline-flex; align-items: center; min-height: 44px; }
+.pickup + .progress { margin-top: 16px; }
 .pickupCode strong { font-size: clamp(30px, 9vw, 44px); line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: .12em; }
-.pickupCode + .pickupPlace { padding-top: 12px; border-top: 1px solid var(--color-edge); }
+.pickupCode + .pickupPlace, .pickupNotice + .pickupPlace { padding-top: 12px; border-top: 1px solid var(--color-edge); }
 .pickupPlace span:last-child { color: var(--color-body); }
 .orderActions { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-top: 16px; }
 .orderActions a, .refresh { display: inline-flex; align-items: center; min-height: 44px; }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { NextRequest, NextResponse } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mockOrderStore, resetMockOrderStore } from "@/app/api/orders/mock-store";
 const auth = vi.hoisted(() => ({ user: { id: "client-id", role: "CLIENT", city: "Москва" } as { id: string; role: string; city: string } | null, mode: "mock" }));
 vi.mock("@/shared/auth/server", () => ({
@@ -21,6 +21,7 @@ beforeEach(() => {
   auth.mode = "mock";
   auth.user = { id: "client-id", role: "CLIENT", city: "Москва" };
 });
+afterEach(() => vi.restoreAllMocks());
 function upload(name: string, type: string, content: BlobPart = "fixture") {
   const body = new FormData();
   body.set("file", new File([content], name, { type }));
@@ -65,9 +66,32 @@ it("rejects images above 15 MiB with the v2 error", async () => {
   expect(mockOrderStore.documents.size).toBe(0);
 });
 
-it("keeps new formats out of the PDF live adapter", async () => {
+it.each([
+  ["report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "DOCX", 3],
+  ["photo.jpeg", "image/jpeg", "JPEG", 1],
+  ["scan.png", "image/png", "PNG", 1],
+] as const)("forwards %s to the API and preserves the exact page count", async (name, type, format, pages) => {
   auth.mode = "live";
-  expect((await upload("photo.png", "image/png")).status).toBe(415);
+  const document = { originalName: name, sourceFormat: format, pageCount: pages, pageCountStatus: "EXACT" };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const request = new Request(url, init);
+    expect(request.url).toBe("http://localhost:3000/api/documents");
+    const file = (await request.formData()).get("file") as File;
+    expect([file.name, file.type, await file.text()]).toEqual([name, type, "fixture"]);
+    return Response.json(document, { status: 201 });
+  });
+  const response = await upload(name, type);
+  expect(response.status).toBe(201);
+  expect(await response.json()).toEqual(document);
+});
+
+it("blocks oversized images in live mode before forwarding the upload", async () => {
+  auth.mode = "live";
+  const forward = vi.spyOn(globalThis, "fetch");
+  const response = await upload("large.png", "image/png", new Uint8Array(15 * 1024 * 1024 + 1));
+  expect(response.status).toBe(413);
+  expect(await response.json()).toMatchObject({ code: "IMAGE_TOO_LARGE" });
+  expect(forward).not.toHaveBeenCalled();
 });
 it("requires an authenticated client", async () => {
   auth.user = null;

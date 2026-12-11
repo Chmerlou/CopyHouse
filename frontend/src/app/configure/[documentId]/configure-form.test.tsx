@@ -49,7 +49,7 @@ describe("ConfigureForm", () => {
     savePendingDocuments([uploadedDocumentFixture]);
     const fetchQuote = vi.fn(async (_url: string, init: RequestInit) => {
       const { bindingType } = JSON.parse(String(init.body));
-      const bindingPrice = bindingType === "GLUE" ? 15000 : 0;
+      const bindingPrice = bindingType === "GLUE" ? 17550 : 0;
       return Response.json({
         ...quote, bindingType, bindingPrice,
         offers: [{ ...offer, printSubtotal: offer.total, total: offer.total + bindingPrice }],
@@ -59,13 +59,18 @@ describe("ConfigureForm", () => {
     const user = userEvent.setup();
     render(<ConfigureForm documentId={documentId} bindingEnabled />);
 
+    await screen.findByText("Итого");
+    expect(screen.queryByText("от 0,00 руб.")).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: /Клеевой/ }));
-    expect(await screen.findByText(/198,00/)).toBeVisible();
+    expect(await screen.findByText("от 223,50 руб.")).toBeVisible();
+    expect(screen.getByText("от 175,50 руб.")).toBeVisible();
+    expect(screen.getByText("от 48,00 руб.")).toBeVisible();
+    expect(screen.queryByText("Самая низкая цена среди доступных точек")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Сравнить цены" }));
     expect(readPrintOptions(documentId)?.bindingType).toBe("GLUE");
   });
 
-  it("shows successful DOCX conversion and the returned page count after upload", async () => {
+  it("shows the returned DOCX page count after upload", async () => {
     savePendingDocuments([{
       ...uploadedDocumentFixture,
       originalName: "report.docx",
@@ -75,8 +80,8 @@ describe("ConfigureForm", () => {
 
     render(<ConfigureForm documentId={documentId} />);
 
-    expect(await screen.findByText("Число страниц определено.")).toBeVisible();
-    expect(screen.getByText("DOCX · 3 стр.")).toBeVisible();
+    expect(await screen.findByText("DOCX · 3 стр.")).toBeVisible();
+    expect(screen.queryByText("Число страниц определено.")).not.toBeInTheDocument();
   });
 
   it("opens checkout directly with a server quote for the point chosen before upload", async () => {

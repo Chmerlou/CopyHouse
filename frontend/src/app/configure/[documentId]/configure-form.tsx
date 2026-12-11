@@ -28,7 +28,16 @@ export type LoadDocument = (documentId: string) => Promise<Document>;
 
 const subscribeToHydration = () => () => {};
 const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
+const rubles = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const bindingChoices = [null, "GLUE", "SPIRAL"] as const;
+
+function formatPreviewPrice(amount: number, estimated: boolean) {
+  return estimated ? `от ${rubles.format(amount / 100)} руб.` : money.format(amount / 100);
+}
+
+function quoteIsCurrent(quote: Quote) {
+  return Date.parse(quote.expiresAt) > Date.now();
+}
 
 async function requestDocument(documentId: string): Promise<Document> {
   const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}`, {
@@ -42,10 +51,12 @@ export function ConfigureForm({
   documentId,
   loadDocument = requestDocument,
   bindingEnabled = false,
+  showMockBindingPrices = false,
 }: {
   documentId: string;
   loadDocument?: LoadDocument;
   bindingEnabled?: boolean;
+  showMockBindingPrices?: boolean;
 }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
@@ -104,7 +115,7 @@ export function ConfigureForm({
     const timer = window.setTimeout(async () => {
       try {
         const quote = await requestQuote(options, controller.signal);
-        if (!quoteMatchesOptions(quote, options) || !(Date.parse(quote.expiresAt) > Date.now())) {
+        if (!quoteMatchesOptions(quote, options) || !quoteIsCurrent(quote)) {
           throw new PointRequestError("Не удалось получить актуальную цену. Повторите расчёт.");
         }
         if (!controller.signal.aborted) setPreview({ key: previewKey, quote });
@@ -130,7 +141,7 @@ export function ConfigureForm({
       router.push(routes.orderPoints(documentId));
       return;
     }
-    if (previewQuote && Date.parse(previewQuote.expiresAt) > Date.now()) {
+    if (previewQuote && quoteIsCurrent(previewQuote)) {
       if (preferredOffer) saveQuotedPoint(previewQuote, preferredOffer);
       router.push(preferredOffer ? routes.checkout(documentId) : routes.orderPoints(documentId));
       return;
@@ -143,7 +154,7 @@ export function ConfigureForm({
     try {
       const quote = await requestQuote(options, controller.signal);
       if (controller.signal.aborted) return;
-      if (!quoteMatchesOptions(quote, options) || !(Date.parse(quote.expiresAt) > Date.now())) {
+      if (!quoteMatchesOptions(quote, options) || !quoteIsCurrent(quote)) {
         throw new PointRequestError("Не удалось получить актуальную цену. Повторите расчёт.");
       }
       const offer = quote.offers.find((item) => item.printPointId === preferredPointId);
@@ -175,9 +186,6 @@ export function ConfigureForm({
             <div>
               <strong>{visibleDocument?.originalName ?? (documentError ? "Файл недоступен" : "Получаем данные файла…")}</strong>
               {visibleDocument ? <span>{sourceFormat} · {visibleDocument.pageCount} стр.</span> : null}
-              {sourceFormat === "DOCX" && visibleDocument?.pageCountStatus === "EXACT" ? (
-                <span>Число страниц определено.</span>
-              ) : null}
             </div>
           </div>
 
@@ -246,7 +254,7 @@ export function ConfigureForm({
                   <input type="radio" name="bindingType" value={choice ?? ""} checked={bindingType === choice} onChange={() => setSelectedBinding(choice)} />
                   <span>
                     <strong>{choice ? bindingOptions[choice].label : "Без переплёта"}</strong>
-                    {choice && <small>{money.format(bindingOptions[choice].price / 100)}</small>}
+                    {choice && showMockBindingPrices && <small>{money.format(bindingOptions[choice].price / 100)}</small>}
                   </span>
                 </label>
               ))}
@@ -264,11 +272,11 @@ export function ConfigureForm({
               ) : !previewQuote ? <p>Рассчитываем стоимость…</p>
                 : previewOffer ? (
                   <>
-                    <p>{preferredOffer ? preferredOffer.name : "Самая низкая цена среди доступных точек"}</p>
+                    {preferredOffer && <p>{preferredOffer.name}</p>}
                     <dl>
-                      <div><dt>Печать</dt><dd>{money.format((previewOffer.printSubtotal ?? previewOffer.total) / 100)}</dd></div>
-                      <div><dt>Переплёт</dt><dd>{money.format((previewQuote.bindingPrice ?? 0) / 100)}</dd></div>
-                      <div><dt>Итого</dt><dd>{money.format(previewOffer.total / 100)}</dd></div>
+                      <div><dt>Печать</dt><dd>{formatPreviewPrice(previewOffer.printSubtotal ?? previewOffer.total, !preferredOffer)}</dd></div>
+                      {previewQuote.bindingType && <div><dt>Переплёт</dt><dd>{formatPreviewPrice(previewQuote.bindingPrice ?? 0, !preferredOffer)}</dd></div>}
+                      <div><dt>Итого</dt><dd>{formatPreviewPrice(previewOffer.total, !preferredOffer)}</dd></div>
                     </dl>
                   </>
                 ) : <p>Нет предложений для этих параметров.</p>}

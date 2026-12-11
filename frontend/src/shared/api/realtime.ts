@@ -19,6 +19,7 @@ export type PointOrderUpdate = OrderUpdate & {
 export type RealtimeEvents = {
   "order.snapshot": (order: ClientOrderUpdate) => void;
   "order.status.changed": (order: ClientOrderUpdate) => void;
+  "notification.ready": (notice: Pick<ClientOrderUpdate, "orderId" | "revision" | "printPoint"> & { pickupCode: string }) => void;
   "point.orders.snapshot": (snapshot: { channel: "point-orders"; orders: PointOrderUpdate[] }) => void;
   "point.order.updated": (order: PointOrderUpdate) => void;
 };

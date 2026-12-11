@@ -33,6 +33,9 @@ export const mockOrderStore: MockOrderStore = globalStore.__copyhouseMockOrderSt
   idempotency: new Map(),
 };
 
+// A dev server may still hold the store from before reviews were added.
+mockOrderStore.reviews ??= new Map();
+
 export function resetMockOrderStore() {
   mockOrderStore.documents.clear();
   mockOrderStore.quotes.clear();

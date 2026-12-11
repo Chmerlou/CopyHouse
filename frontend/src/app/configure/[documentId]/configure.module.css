@@ -160,17 +160,29 @@
 .bindingFieldset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bindingFieldset .radioOption { min-height: 64px; padding: 10px; }
 .quotePreview {
-  margin-top: 20px;
-  border-top: 1px dashed var(--color-edge);
-  padding-top: 14px;
+  min-block-size: 126px;
+  margin-top: 24px;
+  border: 1px solid var(--color-edge);
+  background: var(--color-canvas);
+  padding: 12px;
   color: var(--color-body);
   font-size: 13px;
 }
 .quotePreview p, .quotePreview dl, .quotePreview dd { margin: 0; }
-.quotePreview dl { margin-top: 6px; }
-.quotePreview dl > div { display: flex; justify-content: space-between; gap: 12px; }
-.quotePreview dl > div:last-child { font-weight: 800; color: var(--color-heading); }
-.retry { border: 0; padding: 8px 0; text-decoration: underline; cursor: pointer; }
+.quotePreview dl { display: grid; gap: 4px; }
+.quotePreview p + dl { margin-top: 8px; }
+.quotePreview dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.quotePreview dd { font-variant-numeric: tabular-nums; }
+.quotePreview dl > div:last-child {
+  margin-top: 4px;
+  border-top: 1px dashed var(--color-edge);
+  padding-top: 6px;
+  color: var(--color-heading);
+  font-size: 16px;
+  font-weight: 800;
+}
+.quotePreview [role="alert"] { color: var(--color-danger); }
+.retry { min-height: 44px; border: 0; padding: 8px 0; text-decoration: underline; cursor: pointer; }
 
 .field {
   margin-top: 28px;
@@ -238,5 +250,15 @@
 @media (max-width: 480px) {
   .formPanel { padding: 18px; }
   .fieldset { grid-template-columns: 1fr; }
+  .bindingFieldset { gap: 8px; }
+  .bindingFieldset .radioOption { align-items: center; min-height: 44px; }
+  .bindingFieldset .radioOption > span {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 8px;
+  }
+  .bindingFieldset .radioOption small { margin: 0; }
   .field input { width: 100%; }
 }

@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { fieldError } from "@/shared/auth/field-error";
 import { apiError, readJson } from "@/shared/auth/http";
-import { dataSource, getCurrentUser } from "@/shared/auth/server";
+import { apiBaseUrl, dataSource, getCurrentUser, SESSION_COOKIE } from "@/shared/auth/server";
 import {
   ratingPrompt, reviewAlreadyExists, reviewTextLimit, reviewTooEarly, reviewTooLong, type OrderReview,
 } from "@/shared/order-review";
 import { mockOrderStore } from "../../mock-store";
 
-export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
-  if (dataSource !== "mock") return apiError("NOT_FOUND", "Ресурс не найден", 404);
+export async function POST(request: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {
   const user = await getCurrentUser();
   if (!user) return apiError("UNAUTHORIZED", "Требуется авторизация", 401);
   if (user.role !== "CLIENT") return apiError("FORBIDDEN", "Недостаточно прав", 403);
@@ -24,6 +23,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
   if (text !== undefined && typeof text !== "string") return fieldError("text", reviewTooLong);
   const trimmed = text?.trim() ?? "";
   if ([...trimmed].length > reviewTextLimit) return fieldError("text", reviewTooLong);
+
+  if (dataSource === "live") {
+    const token = request.cookies.get(SESSION_COOKIE)?.value;
+    try {
+      const backend = await fetch(`${apiBaseUrl}/orders/${encodeURIComponent(orderId)}/reviews`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ rating, text: trimmed || undefined }),
+      });
+      return NextResponse.json(await backend.json(), { status: backend.status });
+    } catch {
+      return apiError("INTERNAL_ERROR", "Не удалось выполнить операцию", 500);
+    }
+  }
 
   const stored = mockOrderStore.orders.get(orderId);
   if (!stored || stored.ownerId !== user.id) return apiError("ORDER_NOT_OWNER", "Заказ принадлежит другому пользователю", 404);

@@ -1,10 +1,12 @@
 import Link from "next/link";
 import type { ApiSchema } from "@/shared/api/contract";
 import { orderStatusLabel } from "@/shared/order-status";
+import { bindingOptions, type BindingType } from "@/shared/print-binding";
 import { pointRequest } from "../point-management/backend";
 import { displayPrice } from "../point-management/price";
 import { PointPagination, pointPageSize } from "../point-management/point-ui";
 import { OrderActions } from "./order-actions";
+import { loadOrderQueue } from "./order-queue-data";
 import { providerHref, type OrderQueueView } from "./provider-links";
 import shared from "../point-management/point-management.module.css";
 import styles from "./provider-orders.module.css";
@@ -12,10 +14,12 @@ import styles from "./provider-orders.module.css";
 const date = new Intl.DateTimeFormat("ru-RU", {
   day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow",
 });
-type Order = ApiSchema<"OrderPoint">;
+type Order = ApiSchema<"OrderPoint"> & { bindingType?: BindingType };
 
 function printParameters(order: Order) {
-  return `${order.colorMode === "COLOR" ? "Цветная" : "Чёрно-белая"} · ${order.pageCount} стр. × ${order.copies}`;
+  const color = order.colorMode === "COLOR" ? "Цветная" : "Чёрно-белая";
+  const binding = order.bindingType ? ` · ${bindingOptions[order.bindingType].label}` : "";
+  return `${color} · ${order.pageCount} стр. × ${order.copies}${binding}`;
 }
 
 export async function OrderQueue({ point, page, view, orderId }: {
@@ -26,9 +30,8 @@ export async function OrderQueue({ point, page, view, orderId }: {
 }) {
   const href = providerHref(view, page);
   const detailHref = (id: string) => `${providerHref(view, page, id)}#order-details`;
-  const query = new URLSearchParams({ printPointId: point?.id ?? "", page: String(page), limit: String(pointPageSize), queue: view });
   const [queue, details] = await Promise.all([
-    point ? pointRequest<ApiSchema<"OrderPointList">>(`/point/orders?${query}`) : null,
+    point ? loadOrderQueue(point.id, view, page, pointPageSize) : null,
     point && orderId ? pointRequest<Order>(`/point/orders/${orderId}`) : null,
   ]);
   const order = details?.ok && details.data.printPoint.id === point?.id ? details.data : null;

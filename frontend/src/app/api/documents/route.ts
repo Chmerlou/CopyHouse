@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiError } from "@/shared/auth/http";
 import { getCurrentUser, apiBaseUrl, dataSource, SESSION_COOKIE } from "@/shared/auth/server";
-import { MAX_UPLOAD_BYTES, uploadFormat } from "@/shared/upload-policy";
+import { isImage, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES, uploadFailure, uploadFormat } from "@/shared/upload-policy";
 import { uploadMockDocument } from "./mock-upload";
 
 export async function POST(request: NextRequest) {
@@ -16,11 +16,11 @@ export async function POST(request: NextRequest) {
   }
   if (dataSource === "mock") return uploadMockDocument(file);
 
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return apiError("FILE_TOO_LARGE", "Максимальный размер файла — 50 МБ", 413);
+  if (isImage(uploadFormat(file)) && file.size > MAX_IMAGE_BYTES) {
+    return apiError("IMAGE_TOO_LARGE", uploadFailure.IMAGE_TOO_LARGE, 413);
   }
-  if (uploadFormat(file) !== "PDF") {
-    return apiError("UNSUPPORTED_FILE_TYPE", "Поддерживается только PDF", 415);
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return apiError("FILE_TOO_LARGE", uploadFailure.FILE_TOO_LARGE, 413);
   }
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;

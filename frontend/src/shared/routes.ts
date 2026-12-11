@@ -3,6 +3,13 @@ export const routes = {
   login: "/login",
   register: "/register",
   points: "/points",
+  pointReviews: (pointId: string, city?: string, page = 1) => {
+    const query = new URLSearchParams();
+    if (city) query.set("city", city);
+    if (page > 1) query.set("page", String(page));
+    const search = query.toString();
+    return `/points/${encodeURIComponent(pointId)}/reviews${search ? `?${search}` : ""}`;
+  },
   orderPoints: (documentId: string) => `/points?${new URLSearchParams({ documentId })}`,
   upload: "/upload",
   accountOrders: "/account/orders",

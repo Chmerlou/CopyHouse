@@ -3,6 +3,7 @@ import type { ApiSchema } from "@/shared/api/contract";
 import { printPointFixtures } from "@/shared/api/contract-fixtures";
 import { apiError } from "@/shared/auth/http";
 import { apiBaseUrl, dataSource, getCurrentUser, SESSION_COOKIE } from "@/shared/auth/server";
+import { getMockPointReviews, mockPointRating } from "./mock-reviews";
 
 function positiveInteger(value: string | null, fallback: number, maximum?: number) {
   if (value === null) return fallback;
@@ -32,7 +33,10 @@ export async function GET(request: NextRequest) {
     });
     const start = (page - 1) * limit;
     const result = {
-      items: available.slice(start, start + limit),
+      items: available.slice(start, start + limit).map((point) => ({
+        ...point,
+        ...mockPointRating(getMockPointReviews(point.id)),
+      })),
       pagination: {
         page,
         limit,

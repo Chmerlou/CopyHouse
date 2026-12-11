@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { dataSource, getCurrentUser } from "@/shared/auth/server";
+import { getCurrentUser } from "@/shared/auth/server";
 import { routes } from "@/shared/routes";
 import { Button, Field } from "@/shared/ui/ui";
 import { PointSelector } from "./point-selector";
@@ -23,7 +23,7 @@ export async function PointsContent({ searchParams }: { searchParams: PointsSear
   const browseAction = guest
     ? { href: `${routes.login}?${loginQuery}`, label: "Войти и начать заказ" }
     : user.role === "CLIENT"
-      ? { href: routes.upload, label: "Загрузить PDF" }
+      ? { href: routes.upload, label: "Загрузить файл" }
       : user.role === "ADMIN"
         ? { href: routes.adminPoints, label: "К заявкам" }
         : { href: routes.provider, label: "Вернуться в панель точки" };
@@ -45,7 +45,7 @@ export async function PointsContent({ searchParams }: { searchParams: PointsSear
               : guest
                 ? "Адреса, часы работы и цены за страницу доступны без входа. Копицентр можно выбрать заранее."
                 : canSavePoint
-                  ? "Посмотрите адреса, часы работы и цены за страницу. Копицентр можно выбрать до загрузки PDF."
+                  ? "Посмотрите адреса, часы работы и цены за страницу. Копицентр можно выбрать до загрузки файла."
                   : "Сравните адреса, часы работы и тарифы за страницу."}
             </p>
           </div>
@@ -53,7 +53,7 @@ export async function PointsContent({ searchParams }: { searchParams: PointsSear
         </div>
         {guest ? (
           <form action={routes.points} className={styles.cityForm} key={`city-form:${city}`}>
-            <Field name="city" label="Город" placeholder="Все города" defaultValue={city} maxLength={100} />
+            <Field name="city" label="Город" placeholder="Например, Калуга" defaultValue={city} maxLength={100} />
             <Button type="submit">Показать точки</Button>
           </form>
         ) : null}
@@ -62,10 +62,10 @@ export async function PointsContent({ searchParams }: { searchParams: PointsSear
           city={city || undefined}
           showCity={guest && !city}
           documentId={documentId}
-          reviewsEnabled={dataSource === "mock" && user?.role !== "ADMIN"}
+          ratingsEnabled={user?.role !== "ADMIN"}
           selectable={canSavePoint}
           continueHref={documentId ? routes.checkout(documentId) : canSavePoint ? browseAction.href : undefined}
-          continueLabel={documentId ? "Перейти к подтверждению" : browseAction.label}
+          continueLabel={documentId ? "Перейти к оформлению" : browseAction.label}
         />
         {!documentId && !canSavePoint ? (
           <div className={styles.catalogAction}>

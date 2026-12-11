@@ -16,7 +16,7 @@ describe("CheckoutForm", () => {
       documentId: "document-one", colorMode: "BW", copies: 2,
       quoteId: "quote-one", printPointId: "point-one",
       printPointName: "CopyHouse Дорожная", printPointAddress: "ул. Дорожная, д.8",
-      pricePerPage: 500, total: 12000, expiresAt: "2099-11-23T10:15:00.000Z",
+      pricePerPage: 500, total: 12000, bindingType: null, bindingPrice: 0, expiresAt: "2099-11-23T10:15:00.000Z",
     });
   });
 
@@ -28,6 +28,7 @@ describe("CheckoutForm", () => {
 
     expect(screen.getByText("lecture.pdf")).toBeInTheDocument();
     expect(screen.getByText("CopyHouse Дорожная")).toBeInTheDocument();
+    expect(screen.queryByText("Переплёт", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText(/120,00\s*₽/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Подтвердить и оплатить" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось оформить заказ");

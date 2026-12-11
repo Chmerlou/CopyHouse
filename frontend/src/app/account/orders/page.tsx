@@ -101,8 +101,8 @@ async function OrdersContent({ searchParams }: { searchParams: SearchParams }) {
         ) : (
           <div className={styles.card}>
             <h2>У вас пока нет заказов</h2>
-            <p className={styles.lead}>Загрузите PDF, чтобы сравнить цены и оформить печать.</p>
-            <Link className={styles.historyNew} href={routes.upload}>Загрузить PDF</Link>
+            <p className={styles.lead}>Загрузите файл, чтобы сравнить цены и оформить печать.</p>
+            <Link className={styles.historyNew} href={routes.upload}>Загрузить файл</Link>
           </div>
         )}
       </div>

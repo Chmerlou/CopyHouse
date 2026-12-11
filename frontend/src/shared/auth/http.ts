@@ -2,8 +2,9 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 import type { ApiSchema } from "@/shared/api/contract";
+import type { components } from "@/shared/api/schema-v2";
 
-export function apiError(code: ApiSchema<"ErrorCode">, message: string, status = 400) {
+export function apiError(code: ApiSchema<"ErrorCode"> | components["schemas"]["Error"]["code"], message: string, status = 400) {
   return NextResponse.json({ statusCode: status, code, message }, { status });
 }
 

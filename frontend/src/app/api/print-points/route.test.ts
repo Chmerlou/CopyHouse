@@ -32,7 +32,11 @@ describe("GET /api/print-points", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      items: printPointFixtures,
+      items: [
+        { ...printPointFixtures[0], ratingCount: 3, ratingAvgHundredths: 467 },
+        { ...printPointFixtures[1], ratingCount: 1, ratingAvgHundredths: 500 },
+        ...printPointFixtures.slice(2).map((point) => ({ ...point, ratingCount: 0 })),
+      ],
       pagination: {
         page: 1,
         limit: 20,
@@ -54,7 +58,8 @@ describe("GET /api/print-points", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.items).toEqual(printPointFixtures.slice(0, 2));
+    expect(body.items).toMatchObject(printPointFixtures.slice(0, 2));
+    expect(body.items).toHaveLength(2);
     expect(body.pagination).toEqual({
       page: 1,
       limit: 2,

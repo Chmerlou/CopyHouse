@@ -273,6 +273,8 @@
   font-weight: 500;
 }
 
+.progressBlock p { margin: 0 0 8px; color: var(--upload-body); font-size: 13px; line-height: 1.5; }
+
 .progressBlock progress {
   width: 100%;
   height: 8px;

@@ -6,8 +6,8 @@ info:
     Контракт CopyHouse v2. Поверх MVP добавлены DOCX и изображения, переплёт,
     отзывы, уведомление о готовности и ревизия заказа.
     События WebSocket описаны в `docs/ws-events-v2.md`: этот файл их не дублирует.
-    Уведомление о готовности не имеет отдельного REST-метода. Первый переход в `READY`
-    пишет одно письмо-заглушку и событие `notification.ready`.
+    Первый переход в `READY` пишет одно письмо-заглушку и событие `notification.ready`.
+    Письмо доступно для просмотра владельцу заказа через `GET /orders/{orderId}/ready-email`.
 
     Роли: `CLIENT`, `PrintProvider`, `ADMIN`.
     Публичная регистрация создаёт только `CLIENT` или `PrintProvider`.
@@ -829,6 +829,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderClient"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/OrderNotOwner"
+
+  /orders/{orderId}/ready-email:
+    get:
+      tags: [Orders]
+      operationId: getReadyEmail
+      summary: Посмотреть письмо о готовности заказа
+      description: Письмо-заглушка доступно только клиенту-владельцу заказа после её создания.
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Сохранённое письмо о готовности
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sender, recipientEmail, subject, body]
+                properties:
+                  sender:
+                    type: string
+                  recipientEmail:
+                    type: string
+                    format: email
+                  subject:
+                    type: string
+                  body:
+                    type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
